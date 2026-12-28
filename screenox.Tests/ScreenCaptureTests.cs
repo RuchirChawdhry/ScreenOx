@@ -51,4 +51,44 @@ public class ScreenCaptureTests
         using var frame = Frame(100, 100, 10, 20);
         Assert.Null(ScreenCapture.CropFrame(frame, new Rectangle(0, 0, 10, 10)));
     }
+
+    [Fact]
+    public void CorrectParentRelativeRect_ComboBoxInnerText_CorrectsToScreenRect()
+    {
+        // Win32 ComboBox inner text child: UIA reports (3,3) instead of screen coords.
+        var corrected = ScreenCapture.CorrectParentRelativeRect(
+            new Rectangle(3, 3, 103, 15), new Rectangle(195, 176, 126, 21));
+        Assert.Equal(new Rectangle(198, 179, 103, 15), corrected);
+    }
+
+    [Fact]
+    public void CorrectParentRelativeRect_IntersectingParent_ReturnsNull()
+    {
+        // A genuine rect that overlaps its parent is never "corrected".
+        Assert.Null(ScreenCapture.CorrectParentRelativeRect(
+            new Rectangle(200, 180, 50, 10), new Rectangle(195, 176, 126, 21)));
+    }
+
+    [Fact]
+    public void CorrectParentRelativeRect_GenuinelyOffscreenChild_ReturnsNull()
+    {
+        // Child really is far below its parent; translating must not rescue it.
+        Assert.Null(ScreenCapture.CorrectParentRelativeRect(
+            new Rectangle(195, 900, 103, 15), new Rectangle(195, 176, 126, 21)));
+    }
+
+    [Fact]
+    public void CorrectParentRelativeRect_TranslatedRectNotContained_ReturnsNull()
+    {
+        // Offsetting by the parent origin overshoots the parent - not parent-relative.
+        Assert.Null(ScreenCapture.CorrectParentRelativeRect(
+            new Rectangle(150, 150, 103, 15), new Rectangle(195, 176, 126, 21)));
+    }
+
+    [Fact]
+    public void CorrectParentRelativeRect_EmptyChildRect_ReturnsNull()
+    {
+        Assert.Null(ScreenCapture.CorrectParentRelativeRect(
+            Rectangle.Empty, new Rectangle(195, 176, 126, 21)));
+    }
 }

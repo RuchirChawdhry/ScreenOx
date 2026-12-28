@@ -86,4 +86,29 @@ public class ManifestTests
         Assert.Equal("System", entry.Name);
         Assert.Equal("no visible bounds (nonvisual, offscreen, or empty)", entry.Reason);
     }
+
+    [Fact]
+    public void Add_WithNote_SerializesNoteAndOmitsItWhenNull()
+    {
+        var manifest = new Manifest { TargetKind = "window-elements" };
+        manifest.Add("elements/e14.png", "element", "Error Correction:",
+            new Rectangle(198, 179, 103, 15), note: "bounds corrected: UIA reported parent-relative rect (3,3 103x15)");
+        manifest.Add("elements/e13.png", "element", "Error Correction:",
+            new Rectangle(195, 176, 126, 21));
+
+        var path = Path.Combine(Path.GetTempPath(), "screenox-manifest-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            manifest.Write(path);
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            var images = doc.RootElement.GetProperty("Images");
+            Assert.Equal("bounds corrected: UIA reported parent-relative rect (3,3 103x15)",
+                images[0].GetProperty("Note").GetString());
+            Assert.False(images[1].TryGetProperty("Note", out _));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
 }

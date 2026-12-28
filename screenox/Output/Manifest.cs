@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using ScreenOx.Automation;
 
 namespace ScreenOx.Output;
@@ -16,7 +17,8 @@ public sealed record ImageEntry(
     string? ElementId,
     string? ControlType,
     string? AutomationId,
-    string? Name);
+    string? Name,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Note = null);
 
 public sealed record SkippedElement(
     string ElementId,
@@ -49,7 +51,7 @@ public sealed class Manifest
             reason));
     }
 
-    public void Add(string file, string kind, string label, System.Drawing.Rectangle rect, UiaNode? node = null)
+    public void Add(string file, string kind, string label, System.Drawing.Rectangle rect, UiaNode? node = null, string? note = null)
     {
         Images.Add(new ImageEntry(
             file,
@@ -59,7 +61,8 @@ public sealed class Manifest
             node?.ElementId,
             node?.ControlType,
             string.IsNullOrEmpty(node?.AutomationId) ? null : node!.AutomationId,
-            string.IsNullOrEmpty(node?.Name) ? null : node!.Name));
+            string.IsNullOrEmpty(node?.Name) ? null : node!.Name,
+            note));
     }
 
     public void Write(string path)

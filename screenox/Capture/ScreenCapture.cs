@@ -163,6 +163,31 @@ public static class ScreenCapture
             clamped.Height);
         return new FrameCrop(bmp, clippedScreen);
     }
+
+    /// <summary>
+    /// Some Win32 UIA proxies - notably the inner text child of a ComboBox - report
+    /// BoundingRectangle in parent-relative coordinates instead of screen coordinates.
+    /// When a child rect does not intersect its parent but the same rect offset by the
+    /// parent's origin lands fully inside the parent, the rect is parent-relative and the
+    /// corrected screen-space rect is returned; otherwise null (the rect is genuine and the
+    /// element is really outside its parent). The check is deliberately conservative: a
+    /// genuine rect that merely looks translatable is left alone rather than misattributed.
+    /// </summary>
+    public static Rectangle? CorrectParentRelativeRect(Rectangle childRect, Rectangle parentRect)
+    {
+        if (childRect.Width <= 0 || childRect.Height <= 0)
+            return null;
+        if (childRect.IntersectsWith(parentRect))
+            return null;
+        var translated = new Rectangle(
+            parentRect.X + childRect.X,
+            parentRect.Y + childRect.Y,
+            childRect.Width,
+            childRect.Height);
+        var contained = translated.X >= parentRect.X && translated.Y >= parentRect.Y
+            && translated.Right <= parentRect.Right && translated.Bottom <= parentRect.Bottom;
+        return contained ? translated : null;
+    }
 }
 
 /// <summary>A cropped element bitmap plus the screen-space rect its pixels actually cover

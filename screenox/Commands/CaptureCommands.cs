@@ -254,11 +254,12 @@ public static class CaptureCommands
         if (frame is null)
             throw ElementCapture.NoWgcFrame(info);
 
-        var crop = ScreenCapture.CropFrame(frame, node.Bounds);
-        if (crop is null)
+        var elementCrop = ElementCapture.TryCropElement(frame, node, nodes);
+        if (elementCrop is null)
             throw new InvalidOperationException(
                 $"element {node.ElementId} '{node.DisplayName}' lies outside the captured window frame; " +
                 "it cannot be captured without substituting screen pixels.");
+        var crop = elementCrop.Crop;
 
         var sink = new CaptureSink(outDir, format);
         var manifest = new Manifest
@@ -275,7 +276,7 @@ public static class CaptureCommands
         using (crop.Bitmap)
         {
             var rel = sink.Save(crop.Bitmap, fileName);
-            manifest.Add(rel, "element", node.DisplayName, crop.ScreenRect, node);
+            manifest.Add(rel, "element", node.DisplayName, crop.ScreenRect, node, elementCrop.Note);
         }
         manifest.Write(Path.Combine(outDir, "manifest.json"));
 

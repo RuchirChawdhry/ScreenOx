@@ -20,12 +20,44 @@ public sealed record ElementCaptureResult(
 /// frame) from a single validated Windows Graphics Capture frame of the window, so captures
 /// are correct even when the window is occluded. When no valid WGC frame is available the
 /// capture fails with an actionable error - screen pixels are never substituted. Elements
-/// lying fully outside the frame are skipped and recorded with a reason in the manifest.
+/// lying fully outside the frame are skipped and recorded with a reason in the manifest,
+/// unless their UIA bounds turn out to be parent-relative (a known Win32 proxy bug, e.g.
+/// a ComboBox's inner text child) - those are cropped at the corrected rect and the
+/// correction is recorded as a note in the manifest.
 /// Writes window image, elements/, tree.txt and manifest.json via the CaptureSink
 /// (png or jpeg, never bmp).
 /// </summary>
 public static class ElementCapture
 {
+    /// <summary>A cropped element plus an optional manifest note (e.g. a bounds correction).</summary>
+    internal sealed record ElementCrop(FrameCrop Crop, string? Note);
+
+    /// <summary>
+    /// Crops an element from the validated frame. When the element's UIA bounds lie fully
+    /// outside the frame, retries once with parent-relative-corrected bounds (see
+    /// ScreenCapture.CorrectParentRelativeRect) before giving up. Returns null when no
+    /// crop is possible; screen pixels are never substituted.
+    /// </summary>
+    internal static ElementCrop? TryCropElement(WindowFrame frame, UiaNode node, IReadOnlyList<UiaNode> nodes)
+    {
+        var crop = ScreenCapture.CropFrame(frame, node.Bounds);
+        if (crop is not null)
+            return new ElementCrop(crop, null);
+
+        var parent = node.ParentId is int pid ? nodes.FirstOrDefault(n => n.Id == pid) : null;
+        if (parent is not { HasBounds: true })
+            return null;
+        var corrected = ScreenCapture.CorrectParentRelativeRect(node.Bounds, parent.Bounds);
+        if (corrected is null)
+            return null;
+        crop = ScreenCapture.CropFrame(frame, corrected.Value);
+        if (crop is null)
+            return null;
+        var note = $"bounds corrected: UIA reported parent-relative rect " +
+            $"({node.Bounds.X},{node.Bounds.Y} {node.Bounds.Width}x{node.Bounds.Height})";
+        return new ElementCrop(crop, note);
+    }
+
     public static ElementCaptureResult CaptureAll(WindowInfo info, string outDir, string? format = null)
     {
         if (NativeMethods.IsIconic(info.Handle))
@@ -65,12 +97,13 @@ public static class ElementCapture
                 manifest.AddSkipped(node, "no visible bounds (nonvisual, offscreen, or empty)");
                 continue;
             }
-            var crop = ScreenCapture.CropFrame(frame, node.Bounds);
-            if (crop is null)
+            var elementCrop = TryCropElement(frame, node, nodes);
+            if (elementCrop is null)
             {
                 manifest.AddSkipped(node, "element lies outside the captured window frame");
                 continue;
             }
+            var crop = elementCrop.Crop;
 
             var fileName = $"{node.ElementId}_{Naming.Sanitize(node.ControlType)}_{Naming.Sanitize(node.DisplayName)}.png";
             try
@@ -79,7 +112,7 @@ public static class ElementCapture
                 {
                     var rel = sink.Save(crop.Bitmap, $"elements/{fileName}");
                     files[node.Id] = Path.GetFileName(rel);
-                    manifest.Add(rel, "element", node.DisplayName, crop.ScreenRect, node);
+                    manifest.Add(rel, "element", node.DisplayName, crop.ScreenRect, node, elementCrop.Note);
                     captured++;
                 }
             }

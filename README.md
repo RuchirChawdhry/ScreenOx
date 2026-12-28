@@ -61,7 +61,10 @@ screenox demo calc [--open-pane]              Benchmark: capture Calculator comp
   actionable error and a nonzero exit code - screen pixels are never substituted, regardless
   of occlusion. Element and taskbar-part images are cropped from the same validated frame,
   clipped to its bounds; elements lying fully outside the frame are skipped and recorded with
-  a reason in `manifest.json` (`Skipped`).
+  a reason in `manifest.json` (`Skipped`). One exception: some Win32 UIA proxies (notably a
+  ComboBox's inner text child) report **parent-relative** bounds - when a child rect misses
+  its parent but lands fully inside it once offset by the parent's origin, the rect is
+  corrected, cropped, and the correction is recorded as a `Note` on the manifest image entry.
 - **Desktop captures read screen pixels** - a monitor has no window handle, and window
   capture here is WGC-only.
 - **Minimized windows cannot be captured** - restore them manually first.
