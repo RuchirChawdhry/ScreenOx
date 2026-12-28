@@ -85,7 +85,7 @@ public static class ElementCapture
 
         using var session = new UiaSession();
         var root = session.FromHandle(info.Handle);
-        var nodes = UiaTree.Walk(root);
+        var nodes = UiaTree.Walk(root, session.Automation, session.CacheRequest);
         File.WriteAllText(Path.Combine(sink.OutDir, "tree.txt"), UiaTree.Format(nodes));
 
         var files = new Dictionary<int, string>();

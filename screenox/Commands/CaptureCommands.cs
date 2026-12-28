@@ -124,7 +124,7 @@ public static class CaptureCommands
             if (req.Parts)
             {
                 var root = session!.FromHandle(tray.Handle);
-                var nodes = UiaTree.Walk(root);
+                var nodes = UiaTree.Walk(root, session.Automation, session.CacheRequest);
                 File.WriteAllText(Path.Combine(outDir, trays.Count == 1 ? "tree.txt" : $"tree-{i}.txt"), UiaTree.Format(nodes));
 
                 foreach (var node in nodes)
@@ -230,7 +230,7 @@ public static class CaptureCommands
 
         using var session = new UiaSession();
         var root = session.FromHandle(info.Handle);
-        var nodes = UiaTree.Walk(root);
+        var nodes = UiaTree.Walk(root, session.Automation, session.CacheRequest);
 
         var node = UiaTree.FindById(nodes, idOrName);
         if (node is null)

@@ -1,10 +1,10 @@
 using System.Diagnostics;
 using System.Drawing;
-using FlaUI.Core.AutomationElements;
 using ScreenOx.Automation;
 using ScreenOx.Capture;
 using ScreenOx.Native;
 using ScreenOx.Output;
+using Interop.UIAutomationClient;
 
 namespace ScreenOx.Commands;
 
@@ -97,7 +97,7 @@ public static class DemoCalcCommand
                 Thread.Sleep(800);
 
                 using var session = new UiaSession();
-                var openNodes = UiaTree.Walk(session.FromHandle(info.Handle));
+                var openNodes = UiaTree.Walk(session.FromHandle(info.Handle), session.Automation, session.CacheRequest);
                 File.WriteAllText(Path.Combine(outDir, "tree-pane-open.txt"), UiaTree.Format(openNodes));
 
                 // Fresh frame: the pane is open now.
@@ -262,13 +262,23 @@ public static class DemoCalcCommand
         inner.X >= outer.X && inner.Y >= outer.Y
         && inner.Right <= outer.Right && inner.Bottom <= outer.Bottom;
 
-    private static void TryInvoke(AutomationElement? element)
+    private static void TryInvoke(IUIAutomationElement? element)
     {
         if (element is null)
             throw new InvalidOperationException("element has no automation backing");
-        try { element.AsButton().Invoke(); return; }
+        try
+        {
+            var invokePattern = element.GetCurrentPattern(UIA_PatternIds.UIA_InvokePatternId) as IUIAutomationInvokePattern;
+            invokePattern?.Invoke();
+            return;
+        }
         catch { }
-        try { element.AsToggleButton().Toggle(); return; }
+        try
+        {
+            var togglePattern = element.GetCurrentPattern(UIA_PatternIds.UIA_TogglePatternId) as IUIAutomationTogglePattern;
+            togglePattern?.Toggle();
+            return;
+        }
         catch { }
         throw new InvalidOperationException("could not invoke the navigation toggle button");
     }

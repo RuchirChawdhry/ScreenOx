@@ -13,7 +13,7 @@ public static class TreeCommand
             var info = req.Targets[i];
             using var session = new UiaSession();
             var root = session.FromHandle(info.Handle);
-            var nodes = UiaTree.Walk(root, req.MaxDepth);
+            var nodes = UiaTree.Walk(root, session.Automation, session.CacheRequest, req.MaxDepth);
 
             if (req.Targets.Count > 1)
                 Console.WriteLine($"== {info.Title} ({info.HandleHex}, pid {info.ProcessId}) ==");
