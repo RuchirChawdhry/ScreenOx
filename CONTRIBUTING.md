@@ -22,7 +22,7 @@ Keep the [CLI reference](docs/cli-reference.md) aligned with `screenox --help` a
 screenox/            CLI and MCP server
   Native/            Win32/DWM interop, window enumeration, occlusion estimate
   Capture/           WGC window frames (vendored backend), screen capture, cropping
-  Automation/        UIA tree walking (FlaUI)
+  Automation/        Cached native UI Automation tree walking
   Commands/          list / capture / tree / demo commands
   Mcp/               stdio server and tool schemas
   Output/            manifest + file naming

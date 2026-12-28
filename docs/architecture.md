@@ -20,6 +20,11 @@
   ComboBox's inner text child) report **parent-relative** bounds - when a child rect misses
   its parent but lands fully inside it once offset by the parent's origin, the rect is
   corrected, cropped, and the correction is recorded as a `Note` on the manifest image entry.
+- **Control discovery uses native UI Automation COM.** ScreenOx batches control properties with
+  [UI Automation caching](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-cachingforclients),
+  retrieving children and their metadata together per parent, rather than fetching
+  each property across process boundaries. The tree retains the original ordering,
+  element IDs, names, control types, and screen-space bounds.
 - **Desktop captures read screen pixels** - a monitor has no window handle, and window
   capture here is WGC-only.
 - **Minimized windows cannot be captured** - restore them manually first.

@@ -269,15 +269,21 @@ public static class DemoCalcCommand
         try
         {
             var invokePattern = element.GetCurrentPattern(UIA_PatternIds.UIA_InvokePatternId) as IUIAutomationInvokePattern;
-            invokePattern?.Invoke();
-            return;
+            if (invokePattern is not null)
+            {
+                invokePattern.Invoke();
+                return;
+            }
         }
         catch { }
         try
         {
             var togglePattern = element.GetCurrentPattern(UIA_PatternIds.UIA_TogglePatternId) as IUIAutomationTogglePattern;
-            togglePattern?.Toggle();
-            return;
+            if (togglePattern is not null)
+            {
+                togglePattern.Toggle();
+                return;
+            }
         }
         catch { }
         throw new InvalidOperationException("could not invoke the navigation toggle button");

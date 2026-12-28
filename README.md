@@ -139,7 +139,7 @@ With [Task](https://taskfile.dev) installed, run `task build` and `task demo` fr
 
 ## Credits and license
 
-ScreenOx uses [FlaUI](https://github.com/FlaUI/FlaUI) for UI Automation. Its capture backend is adapted from [WgcSharp](https://github.com/Giltanas/WgcSharp).
+ScreenOx uses [native Windows UI Automation with cached properties](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-cachingforclients) for control discovery. Its capture backend is adapted from [WgcSharp](https://github.com/Giltanas/WgcSharp).
 
 [MIT license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md) · [Dependency notices](packaging/DependencyNotices.md)
 

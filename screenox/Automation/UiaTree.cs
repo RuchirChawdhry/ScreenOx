@@ -36,7 +36,6 @@ public sealed class UiaSession : IDisposable
         _cacheRequest.AddProperty(UIA_PropertyIds.UIA_AutomationIdPropertyId);
         _cacheRequest.AddProperty(UIA_PropertyIds.UIA_ClassNamePropertyId);
         _cacheRequest.AddProperty(UIA_PropertyIds.UIA_BoundingRectanglePropertyId);
-        _cacheRequest.AddProperty(UIA_PropertyIds.UIA_LocalizedControlTypePropertyId);
     }
 
     public IUIAutomationElement FromHandle(IntPtr hwnd)
@@ -68,7 +67,7 @@ public static class UiaTree
     /// <summary>
     /// Maps UIA control type IDs to their enum names, built by reflecting over the
     /// UIA_ControlTypeIds constants in the interop assembly (never guessed numeric IDs).
-    /// Names match FlaUI's ControlType.ToString() (e.g. UIA_ButtonControlTypeId -> "Button").
+    /// Names preserve the original CLI contract (e.g. UIA_ButtonControlTypeId -> "Button").
     /// </summary>
     private static readonly IReadOnlyDictionary<int, string> ControlTypeNames = BuildControlTypeNames();
 
@@ -130,7 +129,7 @@ public static class UiaTree
             childCount = childrenArray.Length;
             for (var i = 0; i < childCount; i++)
             {
-                var child = childrenArray.GetElement(i);
+                var child = Safe(() => childrenArray.GetElement(i));
                 if (child != null)
                     children.Add(child);
             }
@@ -186,7 +185,7 @@ public static class UiaTree
         return null;
     }
 
-    private static string? ControlTypeName(int controlTypeId) =>
+    internal static string? ControlTypeName(int controlTypeId) =>
         ControlTypeNames.TryGetValue(controlTypeId, out var name) ? name : null;
 
     private static Rectangle ToRectangle(tagRECT rect) =>
