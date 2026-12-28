@@ -2,4 +2,91 @@
 
 # screenox
 
+A Windows CLI for capturing screenshots of the desktop, windows, the taskbar, and every
+UI Automation element inside a window - built for both humans and agents. Benchmark target:
+Windows Calculator (`demo calc` captures the whole window, titlebar, icon, all buttons, and
+the navigation sidebar whole and per item).
+
 Created in [T3 Code](https://t3.codes).
+
+## Requirements
+
+- Windows 10 1803+ (Windows Graphics Capture)
+- .NET 10 SDK
+- [go-task](https://taskfile.dev) (`scoop install task`) for the task runner
+
+## Quick start
+
+```bash
+task build                          # incremental build
+task run -- list windows            # list top-level windows
+task run -- capture window Calculator
+task demo                           # benchmark: capture Calculator into .artifacts
+task test                           # run the test suite
+task verify                         # build + test + smoke check
+```
+
+## Commands
+
+```
+screenox list windows [--all]                 List top-level windows (handle, pid, title, bounds)
+screenox list screens                         List monitors
+
+screenox capture desktop [--monitor N|all]    Capture the virtual screen or one monitor
+screenox capture window <query>               Capture a whole window
+screenox capture taskbar [--parts]            Capture the taskbar, optionally each UIA part
+screenox capture elements <query>             Capture every UIA element in a window
+screenox capture element <query> <id|name>    Capture one UIA element (id from 'tree')
+
+screenox tree <query> [--max-depth N]         Dump the UIA tree of a window
+screenox demo calc [--open-pane]              Benchmark: capture Calculator completely
+```
+
+`<query>` is a window handle (`0x1A2B`), process id, or title/process substring.
+
+## Capture model
+
+- **Window and element captures use Windows Graphics Capture** (via the
+  [WgcSharp](https://github.com/Giltanas/WgcSharp) package, WGC primary with DXGI fallback).
+  They read the window's composited surface, so they are correct **even when the window is
+  occluded** - no focus steal, no window-state changes. Element captures are cropped from a
+  single WGC frame of the parent window.
+- If WGC fails, screen pixels are used with a warning (occluded areas then show other windows).
+- **Desktop and taskbar captures read screen pixels** (the taskbar captures blank via WGC).
+- **Minimized windows cannot be captured** - restore them manually first.
+- Capture is always passive. The only opt-in side effect is `demo calc --open-pane`, which
+  toggles Calculator's sidebar via UIA invoke (this may activate the app) and restores it
+  afterwards. Without the flag, a run performs no invokes at all.
+
+## Output
+
+Everything goes to `.artifacts/<name>-<timestamp>/` (or `--out <dir>`):
+
+```
+.artifacts/calc-demo-.../
+  window.png                 whole window (WGC frame)
+  elements/                  every UIA element, cropped from the frame
+  buttons/  titlebar/  icon.png  sidebar/   demo groups
+  tree.txt                   UIA tree with stable element ids (e0, e1, ...)
+  manifest.json              every image: file, kind, label, screen rect, element id
+```
+
+The manifest records the capture mode (`wgc`, `screen`, or `mixed`) so agents know whether
+pixels came from the window surface or the screen.
+
+## Project layout
+
+```
+screenox/            the CLI
+  Native/            Win32/DWM interop, window enumeration, occlusion estimate
+  Capture/           WGC window frames (WgcSharp), screen capture, cropping
+  Automation/        UIA tree walking (FlaUI)
+  Commands/          list / capture / tree / demo commands
+  Output/            manifest + file naming
+screenox.Tests/      xUnit tests for the pure logic (run with: task test)
+Taskfile.yml         build / test / run / demo / smoke / verify / clean
+```
+
+## Docs
+
+- [SCREENSHOT-RESEARCH.md](SCREENSHOT-RESEARCH.md) - survey of Windows capture methods

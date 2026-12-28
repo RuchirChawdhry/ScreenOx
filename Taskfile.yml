@@ -1,0 +1,58 @@
+version: '3'
+
+# screenox task runner (go-task: https://taskfile.dev)
+#   task build                 incremental build (up-to-date projects are skipped)
+#   task test                  build, then run the test suite without rebuilding
+#   task run -- <args>         run the CLI, e.g. task run -- capture window Calculator
+#   task demo                  benchmark capture of Calculator into .artifacts
+#   task smoke                 quick passive smoke check (screens, windows, taskbar)
+#   task verify                build + test + smoke
+#   task clean                 remove build outputs and .artifacts
+
+tasks:
+  build:
+    desc: Incremental build of the CLI
+    cmds:
+      - dotnet build screenox/screenox.csproj --nologo
+
+  build-tests:
+    desc: Incremental build of the test project
+    cmds:
+      - dotnet build screenox.Tests/screenox.Tests.csproj --nologo
+
+  test:
+    desc: Run the test suite (incremental build first, then --no-build)
+    deps: [build-tests]
+    cmds:
+      - dotnet test screenox.Tests/screenox.Tests.csproj --no-build --nologo
+
+  run:
+    desc: Run screenox with CLI args, e.g. task run -- capture window Calculator
+    deps: [build]
+    cmds:
+      - dotnet run --project screenox --no-build -- {{.CLI_ARGS}}
+
+  demo:
+    desc: Benchmark capture of Calculator into .artifacts (passive; -- --open-pane toggles the sidebar)
+    deps: [build]
+    cmds:
+      - dotnet run --project screenox --no-build -- demo calc {{.CLI_ARGS}}
+
+  smoke:
+    desc: Passive smoke check - lists screens/windows and captures the taskbar with parts
+    deps: [build]
+    cmds:
+      - dotnet run --project screenox --no-build -- list screens
+      - dotnet run --project screenox --no-build -- list windows
+      - dotnet run --project screenox --no-build -- capture taskbar --parts
+
+  verify:
+    desc: Build, test, and smoke check
+    deps: [test, smoke]
+
+  clean:
+    desc: Remove build outputs and .artifacts
+    cmds:
+      - dotnet clean screenox/screenox.csproj --nologo
+      - dotnet clean screenox.Tests/screenox.Tests.csproj --nologo
+      - cmd: if exist .artifacts rmdir /s /q .artifacts
