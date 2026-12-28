@@ -37,13 +37,43 @@ public static class CaptureCommands
         return 0;
     }
 
+    /// <summary>
+    /// Resolves a fuzzy query to capture targets. A single match captures flat into
+    /// <paramref name="outDir"/>; multiple matches each get their own subfolder so
+    /// every matching window is captured.
+    /// </summary>
+    internal static List<(WindowInfo Info, string Dir)> ResolveTargets(string query, string outDir)
+    {
+        var matches = WindowFinder.FindAll(query);
+        if (matches.Count == 1)
+            return new List<(WindowInfo, string)> { (matches[0], outDir) };
+        return matches
+            .Select((m, i) => (m, Path.Combine(outDir, $"{i + 1}-{Naming.Sanitize(m.Title)}-{m.HandleHex}")))
+            .ToList();
+    }
+
     public static int Window(string[] args)
     {
         var opts = Options.Parse(args);
-        var query = opts.RequiredPositional(0, "window query (handle, pid, or title substring)");
-        var info = WindowFinder.Find(query);
-        var outDir = opts.OutDir(Naming.Sanitize($"{info.ProcessName}-{info.Title}"));
+        var query = opts.RequiredPositional(0, "window query (handle, pid, or fuzzy title/process match)");
+        var outDir = opts.OutDir("window");
+        var targets = ResolveTargets(query, outDir);
 
+        var failures = 0;
+        foreach (var (info, dir) in targets)
+        {
+            try { CaptureOneWindow(info, dir, opts.Get("format")); }
+            catch (Exception ex) { failures++; Console.Error.WriteLine($"screenox: {ex.Message}"); }
+        }
+        if (failures == targets.Count)
+            throw new InvalidOperationException("no matching window could be captured");
+
+        Console.WriteLine($"captured {targets.Count - failures} of {targets.Count} matching window(s) -> {Path.GetFullPath(outDir)}");
+        return 0;
+    }
+
+    private static void CaptureOneWindow(WindowInfo info, string outDir, string? format)
+    {
         if (NativeMethods.IsIconic(info.Handle))
             throw new InvalidOperationException(
                 $"'{info.Title}' is minimized and cannot be captured. Restore it manually and retry.");
@@ -53,7 +83,7 @@ public static class CaptureCommands
         if (frame is null)
             ElementCapture.WarnScreenFallback(info);
 
-        var sink = new CaptureSink(outDir, opts.Get("format"));
+        var sink = new CaptureSink(outDir, format);
         var manifest = new Manifest
         {
             TargetKind = "window",
@@ -70,7 +100,6 @@ public static class CaptureCommands
         manifest.Write(Path.Combine(outDir, "manifest.json"));
 
         Console.WriteLine($"captured '{info.Title}' ({info.HandleHex}, pid {info.ProcessId}) [{mode}] -> {Path.GetFullPath(outDir)}");
-        return 0;
     }
 
     public static int Taskbar(string[] args)
@@ -134,23 +163,57 @@ public static class CaptureCommands
     public static int Elements(string[] args)
     {
         var opts = Options.Parse(args);
-        var query = opts.RequiredPositional(0, "window query (handle, pid, or title substring)");
-        var info = WindowFinder.Find(query);
-        var outDir = opts.OutDir(Naming.Sanitize($"elements-{info.ProcessName}"));
+        var query = opts.RequiredPositional(0, "window query (handle, pid, or fuzzy title/process match)");
+        var outDir = opts.OutDir("elements");
+        var targets = ResolveTargets(query, outDir);
 
-        var result = ElementCapture.CaptureAll(info, outDir, opts.Get("format"));
-        Console.WriteLine($"captured {result.Captured} of {result.Total} elements -> {Path.GetFullPath(outDir)}");
+        var failures = 0;
+        foreach (var (info, dir) in targets)
+        {
+            try
+            {
+                var result = ElementCapture.CaptureAll(info, dir, opts.Get("format"));
+                Console.WriteLine($"'{info.Title}': captured {result.Captured} of {result.Total} elements [{result.Mode}] -> {Path.GetFullPath(dir)}");
+            }
+            catch (Exception ex) { failures++; Console.Error.WriteLine($"screenox: {ex.Message}"); }
+        }
+        if (failures == targets.Count)
+            throw new InvalidOperationException("no matching window could be captured");
+
+        Console.WriteLine($"captured {targets.Count - failures} of {targets.Count} matching window(s) -> {Path.GetFullPath(outDir)}");
         return 0;
     }
 
     public static int Element(string[] args)
     {
         var opts = Options.Parse(args);
-        var query = opts.RequiredPositional(0, "window query (handle, pid, or title substring)");
+        var query = opts.RequiredPositional(0, "window query (handle, pid, or fuzzy title/process match)");
         var idOrName = opts.RequiredPositional(1, "element id (e12) or name substring");
-        var info = WindowFinder.Find(query);
-        var outDir = opts.OutDir(Naming.Sanitize($"element-{info.ProcessName}"));
+        var outDir = opts.OutDir("element");
+        var targets = ResolveTargets(query, outDir);
 
+        var captured = 0;
+        foreach (var (info, dir) in targets)
+        {
+            try
+            {
+                if (CaptureOneElement(info, idOrName, dir, opts.Get("format")))
+                    captured++;
+                else
+                    Console.Error.WriteLine($"screenox: no element matching '{idOrName}' in '{info.Title}'; skipping");
+            }
+            catch (Exception ex) { Console.Error.WriteLine($"screenox: {ex.Message}"); }
+        }
+        if (captured == 0)
+            throw new InvalidOperationException($"no element matching '{idOrName}' found in any matching window");
+
+        Console.WriteLine($"captured element in {captured} of {targets.Count} matching window(s) -> {Path.GetFullPath(outDir)}");
+        return 0;
+    }
+
+    /// <summary>Captures one element in one window. Returns false when the element is not found.</summary>
+    private static bool CaptureOneElement(WindowInfo info, string idOrName, string outDir, string? format)
+    {
         if (NativeMethods.IsIconic(info.Handle))
             throw new InvalidOperationException(
                 $"'{info.Title}' is minimized and cannot be captured. Restore it manually and retry.");
@@ -166,10 +229,10 @@ public static class CaptureCommands
                 .Where(n => n.HasBounds && n.Name.Contains(idOrName, StringComparison.OrdinalIgnoreCase))
                 .ToArray();
             if (matches.Length == 0)
-                throw new InvalidOperationException($"no element matches '{idOrName}'. Run 'screenox tree {query}' to see ids.");
+                return false;
             if (matches.Length > 1)
                 throw new InvalidOperationException(
-                    $"multiple elements match '{idOrName}': " +
+                    $"multiple elements match '{idOrName}' in '{info.Title}': " +
                     string.Join("; ", matches.Select(m => $"{m.ElementId} [{m.ControlType}] '{m.DisplayName}'")));
             node = matches[0];
         }
@@ -183,7 +246,7 @@ public static class CaptureCommands
         if (frame is null)
             ElementCapture.WarnScreenFallback(info);
 
-        var sink = new CaptureSink(outDir, opts.Get("format"));
+        var sink = new CaptureSink(outDir, format);
         var manifest = new Manifest
         {
             TargetKind = "element",
@@ -205,8 +268,8 @@ public static class CaptureCommands
         manifest.Mode = mode;
         manifest.Write(Path.Combine(outDir, "manifest.json"));
 
-        Console.WriteLine($"captured {node.ElementId} [{node.ControlType}] '{node.DisplayName}' -> {Path.GetFullPath(Path.Combine(outDir, fileName))}");
-        return 0;
+        Console.WriteLine($"captured {node.ElementId} [{node.ControlType}] '{node.DisplayName}' in '{info.Title}' -> {Path.GetFullPath(outDir)}");
+        return true;
     }
 
     private static void CaptureRegion(Rectangle rect, string relPath, CaptureSink sink, Manifest manifest, string kind, string label)

@@ -99,7 +99,9 @@ public static class Usage
             --open-pane (demo only) toggles Calculator's sidebar via UIA invoke, which may
             activate the app.
 
-            <query> is a window handle (0x1A2B), process id, or title/process substring.
+            <query> is a window handle (0x1A2B), process id, or fuzzy title/process match
+            (every word must match). When several windows match, ALL of them are captured,
+            each into its own subfolder.
             Images are saved as png (default) or jpeg via --format png|jpeg - never bmp.
             Output goes to --out <dir> or .artifacts/<name>-<timestamp>/ with a manifest.json.
             """);

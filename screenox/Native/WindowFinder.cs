@@ -55,20 +55,16 @@ public static class WindowFinder
     }
 
     /// <summary>
-    /// Finds a single top-level window. The query may be a handle (0x1A2B or decimal),
-    /// a process id, or a case-insensitive substring of the title or process name.
+    /// Finds all top-level windows matching the query. The query may be a handle
+    /// (0x1A2B or decimal), a process id, or a fuzzy match: every whitespace-separated
+    /// token must appear in the title or process name (case-insensitive).
     /// </summary>
-    public static WindowInfo Find(string query, bool includeHidden = false)
+    public static List<WindowInfo> FindAll(string query, bool includeHidden = false)
     {
-        var matches = Enumerate(includeHidden).Where(w => MatchesQuery(w, query)).ToArray();
-
-        if (matches.Length == 0)
+        var matches = Enumerate(includeHidden).Where(w => MatchesQuery(w, query)).ToList();
+        if (matches.Count == 0)
             throw new InvalidOperationException($"no window matches '{query}'. Run 'screenox list windows' to see candidates.");
-        if (matches.Length > 1)
-            throw new InvalidOperationException(
-                $"multiple windows match '{query}': " +
-                string.Join("; ", matches.Select(m => $"{m.HandleHex} pid={m.ProcessId} '{m.Title}'")));
-        return matches[0];
+        return matches;
     }
 
     /// <summary>Pure query matching, kept separate from window enumeration so it is unit-testable.</summary>
@@ -79,8 +75,12 @@ public static class WindowFinder
             return w.Handle.ToInt64() == handleValue;
         if (long.TryParse(query, out var number))
             return w.Handle.ToInt64() == number || w.ProcessId == number;
-        return w.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || w.ProcessName.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+        // Fuzzy: every token must appear in the title or the process name.
+        var tokens = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return tokens.Length > 0 && tokens.All(t =>
+            w.Title.Contains(t, StringComparison.OrdinalIgnoreCase)
+            || w.ProcessName.Contains(t, StringComparison.OrdinalIgnoreCase));
     }
 
     public static WindowInfo? FindByProcessOrTitle(Func<WindowInfo, bool> predicate)

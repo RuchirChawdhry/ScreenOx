@@ -47,4 +47,14 @@ public class WindowFinderTests
         var w = Win(1, 42, "", "ApplicationFrameHost");
         Assert.True(WindowFinder.MatchesQuery(w, "framehost"));
     }
+
+    [Fact]
+    public void MatchesQuery_FuzzyTokens_AllMustMatch()
+    {
+        var w = Win(1, 42, "Calculator", "ApplicationFrameHost");
+        Assert.True(WindowFinder.MatchesQuery(w, "calc frame"));      // token in title, token in process
+        Assert.True(WindowFinder.MatchesQuery(w, "host calculator")); // order-independent
+        Assert.False(WindowFinder.MatchesQuery(w, "calc notepad"));   // second token matches nothing
+        Assert.False(WindowFinder.MatchesQuery(w, ""));
+    }
 }
