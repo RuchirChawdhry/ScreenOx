@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 errors = []
 docs = [ROOT / name for name in ("README.md", "CONTRIBUTING.md", "SECURITY.md", "packaging/README.md")]
 docs.extend((ROOT / "docs").glob("*.md"))
+docs.extend((ROOT / "wiki").glob("*.md"))
 for page in docs:
     body = page.read_text(encoding="utf-8")
     for lang, block in re.findall(r"^```(json|toml)\n(.*?)^```", body, re.M | re.S):
