@@ -60,13 +60,19 @@ public static class CaptureCommands
         var targets = ResolveTargets(query, outDir);
 
         var failures = 0;
+        var errors = new List<string>();
         foreach (var (info, dir) in targets)
         {
             try { CaptureOneWindow(info, dir, opts.Get("format")); }
-            catch (Exception ex) { failures++; Console.Error.WriteLine($"screenox: {ex.Message}"); }
+            catch (Exception ex)
+            {
+                failures++;
+                errors.Add($"{info.Title}: {ex.Message}");
+                Console.Error.WriteLine($"screenox: {ex.Message}");
+            }
         }
         if (failures == targets.Count)
-            throw new InvalidOperationException("no matching window could be captured");
+            throw new InvalidOperationException("no matching window could be captured: " + string.Join(" | ", errors));
 
         Console.WriteLine($"captured {targets.Count - failures} of {targets.Count} matching window(s) -> {Path.GetFullPath(outDir)}");
         return 0;
@@ -79,15 +85,14 @@ public static class CaptureCommands
                 $"'{info.Title}' is minimized and cannot be captured. Restore it manually and retry.");
 
         using var frame = ScreenCapture.CaptureWindowFrame(info.Handle);
-        var mode = frame is not null ? "wgc" : "screen";
         if (frame is null)
-            ElementCapture.WarnScreenFallback(info);
+            throw ElementCapture.NoWgcFrame(info);
 
         var sink = new CaptureSink(outDir, format);
         var manifest = new Manifest
         {
             TargetKind = "window",
-            Mode = mode,
+            Mode = "wgc",
             Format = sink.Format,
             TargetTitle = info.Title,
             TargetHandle = info.HandleHex,
@@ -99,7 +104,7 @@ public static class CaptureCommands
         manifest.TargetRect = RectInfo.From(bounds);
         manifest.Write(Path.Combine(outDir, "manifest.json"));
 
-        Console.WriteLine($"captured '{info.Title}' ({info.HandleHex}, pid {info.ProcessId}) [{mode}] -> {Path.GetFullPath(outDir)}");
+        Console.WriteLine($"captured '{info.Title}' ({info.HandleHex}, pid {info.ProcessId}) [wgc] -> {Path.GetFullPath(outDir)}");
     }
 
     public static int Taskbar(string[] args)
@@ -107,7 +112,7 @@ public static class CaptureCommands
         var opts = Options.Parse(args);
         var outDir = opts.OutDir("taskbar");
         var sink = new CaptureSink(outDir, opts.Get("format"));
-        var manifest = new Manifest { TargetKind = "taskbar", Format = sink.Format };
+        var manifest = new Manifest { TargetKind = "taskbar", Mode = "wgc", Format = sink.Format };
 
         var trays = FindTaskbarWindows();
         if (trays.Count == 0)
@@ -115,33 +120,25 @@ public static class CaptureCommands
 
         // The taskbar is a window (Shell_TrayWnd / Shell_SecondaryTrayWnd), so it is
         // captured via Windows Graphics Capture (WgcSharp) like any other window, and
-        // parts are cropped from that frame - correct even when the taskbar is occluded.
-        // Screen pixels remain the fallback when WGC yields no usable frame.
+        // parts are cropped (clipped) from that same frame - correct even when the
+        // taskbar is occluded. WGC-only: no screen pixel fallback.
         var wantParts = opts.Has("parts");
         using var session = wantParts ? new UiaSession() : null;
-        var modes = new List<string>();
 
         for (var i = 0; i < trays.Count; i++)
         {
             var tray = trays[i];
             using var frame = ScreenCapture.CaptureWindowFrame(tray.Handle);
-            var mode = frame is not null ? "wgc" : "screen";
             if (frame is null)
-                ElementCapture.WarnScreenFallback(tray);
+                throw new InvalidOperationException(
+                    $"taskbar window '{tray.Title}' ({tray.HandleHex}) has no usable WGC frame. " +
+                    "Taskbar capture is WGC-only and never substitutes screen pixels. " +
+                    "Retry when the taskbar is rendered.");
 
             var fileName = trays.Count == 1 ? "taskbar.png" : $"taskbar-{i}.png";
             var label = $"taskbar {(trays.Count == 1 ? "" : i.ToString())}".Trim();
-            if (frame is not null)
-            {
-                var rel = sink.Save(frame.Bitmap, fileName);
-                manifest.Add(rel, "taskbar", label, tray.Bounds);
-            }
-            else
-            {
-                using var bmp = ScreenCapture.CaptureRectangle(tray.Bounds);
-                var rel = sink.Save(bmp, fileName);
-                manifest.Add(rel, "taskbar", label, tray.Bounds);
-            }
+            var rel = sink.Save(frame.Bitmap, fileName);
+            manifest.Add(rel, "taskbar", label, tray.Bounds);
             if (i == 0)
                 manifest.TargetRect = RectInfo.From(tray.Bounds);
 
@@ -154,29 +151,32 @@ public static class CaptureCommands
                 foreach (var node in nodes)
                 {
                     if (!node.HasBounds)
+                    {
+                        manifest.AddSkipped(node, "no visible bounds (nonvisual, offscreen, or empty)");
                         continue;
-                    var clamped = Rectangle.Intersect(node.Bounds, ScreenCapture.VirtualScreen);
-                    if (clamped.Width <= 0 || clamped.Height <= 0)
+                    }
+                    var crop = ScreenCapture.CropFrame(frame, node.Bounds);
+                    if (crop is null)
+                    {
+                        manifest.AddSkipped(node, "element lies outside the captured taskbar frame");
                         continue;
+                    }
                     var partFileName = $"{node.ElementId}_{Naming.Sanitize(node.ControlType)}_{Naming.Sanitize(node.DisplayName)}.png";
                     try
                     {
-                        using var bmp = ElementCapture.CaptureElement(frame, node.Bounds, clamped, ref mode);
-                        if (bmp is null)
-                            continue;
-                        var rel = sink.Save(bmp, $"parts/{partFileName}");
-                        manifest.Add(rel, "taskbar-part", ClassifyTaskbarPart(node), clamped, node);
+                        using (crop.Bitmap)
+                        {
+                            var partRel = sink.Save(crop.Bitmap, $"parts/{partFileName}");
+                            manifest.Add(partRel, "taskbar-part", ClassifyTaskbarPart(node), crop.ScreenRect, node);
+                        }
                     }
-                    catch
+                    catch (Exception ex)
                     {
-                        // Element vanished between tree walk and capture; skip.
+                        manifest.AddSkipped(node, $"capture failed: {ex.Message}");
                     }
                 }
             }
-            modes.Add(mode);
         }
-
-        manifest.Mode = modes.Distinct().Count() == 1 ? modes[0] : "mixed";
 
         manifest.Write(Path.Combine(outDir, "manifest.json"));
         Console.WriteLine($"saved {manifest.Images.Count} image(s) to {Path.GetFullPath(outDir)}");
@@ -191,6 +191,7 @@ public static class CaptureCommands
         var targets = ResolveTargets(query, outDir);
 
         var failures = 0;
+        var errors = new List<string>();
         foreach (var (info, dir) in targets)
         {
             try
@@ -198,10 +199,15 @@ public static class CaptureCommands
                 var result = ElementCapture.CaptureAll(info, dir, opts.Get("format"));
                 Console.WriteLine($"'{info.Title}': captured {result.Captured} of {result.Total} elements [{result.Mode}] -> {Path.GetFullPath(dir)}");
             }
-            catch (Exception ex) { failures++; Console.Error.WriteLine($"screenox: {ex.Message}"); }
+            catch (Exception ex)
+            {
+                failures++;
+                errors.Add($"{info.Title}: {ex.Message}");
+                Console.Error.WriteLine($"screenox: {ex.Message}");
+            }
         }
         if (failures == targets.Count)
-            throw new InvalidOperationException("no matching window could be captured");
+            throw new InvalidOperationException("no matching window could be captured: " + string.Join(" | ", errors));
 
         Console.WriteLine($"captured {targets.Count - failures} of {targets.Count} matching window(s) -> {Path.GetFullPath(outDir)}");
         return 0;
@@ -216,6 +222,7 @@ public static class CaptureCommands
         var targets = ResolveTargets(query, outDir);
 
         var captured = 0;
+        var errors = new List<string>();
         foreach (var (info, dir) in targets)
         {
             try
@@ -225,10 +232,16 @@ public static class CaptureCommands
                 else
                     Console.Error.WriteLine($"screenox: no element matching '{idOrName}' in '{info.Title}'; skipping");
             }
-            catch (Exception ex) { Console.Error.WriteLine($"screenox: {ex.Message}"); }
+            catch (Exception ex)
+            {
+                errors.Add($"{info.Title}: {ex.Message}");
+                Console.Error.WriteLine($"screenox: {ex.Message}");
+            }
         }
         if (captured == 0)
-            throw new InvalidOperationException($"no element matching '{idOrName}' found in any matching window");
+            throw new InvalidOperationException(
+                $"no element matching '{idOrName}' found in any matching window" +
+                (errors.Count > 0 ? ": " + string.Join(" | ", errors) : ""));
 
         Console.WriteLine($"captured element in {captured} of {targets.Count} matching window(s) -> {Path.GetFullPath(outDir)}");
         return 0;
@@ -263,32 +276,33 @@ public static class CaptureCommands
         if (!node.HasBounds)
             throw new InvalidOperationException($"element {node.ElementId} has no visible bounds.");
 
-        var clamped = Rectangle.Intersect(node.Bounds, ScreenCapture.VirtualScreen);
         using var frame = ScreenCapture.CaptureWindowFrame(info.Handle);
-        var mode = frame is not null ? "wgc" : "screen";
         if (frame is null)
-            ElementCapture.WarnScreenFallback(info);
+            throw ElementCapture.NoWgcFrame(info);
+
+        var crop = ScreenCapture.CropFrame(frame, node.Bounds);
+        if (crop is null)
+            throw new InvalidOperationException(
+                $"element {node.ElementId} '{node.DisplayName}' lies outside the captured window frame; " +
+                "it cannot be captured without substituting screen pixels.");
 
         var sink = new CaptureSink(outDir, format);
         var manifest = new Manifest
         {
             TargetKind = "element",
-            Mode = mode,
+            Mode = "wgc",
             Format = sink.Format,
             TargetTitle = info.Title,
             TargetHandle = info.HandleHex,
             TargetProcess = info.ProcessName,
-            TargetRect = RectInfo.From(clamped)
+            TargetRect = RectInfo.From(crop.ScreenRect)
         };
         var fileName = $"{node.ElementId}_{Naming.Sanitize(node.ControlType)}_{Naming.Sanitize(node.DisplayName)}.png";
-        using (var bmp = ElementCapture.CaptureElement(frame, node.Bounds, clamped, ref mode))
+        using (crop.Bitmap)
         {
-            if (bmp is null)
-                throw new InvalidOperationException($"element {node.ElementId} could not be captured.");
-            var rel = sink.Save(bmp, fileName);
-            manifest.Add(rel, "element", node.DisplayName, clamped, node);
+            var rel = sink.Save(crop.Bitmap, fileName);
+            manifest.Add(rel, "element", node.DisplayName, crop.ScreenRect, node);
         }
-        manifest.Mode = mode;
         manifest.Write(Path.Combine(outDir, "manifest.json"));
 
         Console.WriteLine($"captured {node.ElementId} [{node.ControlType}] '{node.DisplayName}' in '{info.Title}' -> {Path.GetFullPath(outDir)}");

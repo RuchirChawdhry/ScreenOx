@@ -37,21 +37,22 @@ public static class DemoCalcCommand
         var result = ElementCapture.CaptureAll(info, outDir, opts.Get("format"));
         var manifest = result.Manifest;
         manifest.TargetKind = "demo-calc";
-        var mode = result.Mode;
         var sink = new CaptureSink(outDir, opts.Get("format"));
         manifest.Format = sink.Format;
-        Console.WriteLine($"captured whole window and {result.Captured}/{result.Total} elements (mode: {mode})");
+        Console.WriteLine($"captured whole window and {result.Captured}/{result.Total} elements (mode: wgc)");
 
         var nodes = result.Nodes;
         var winBounds = NativeMethods.GetExtendedBounds(info.Handle);
 
         // One WGC frame for all region captures in the pane's current state.
         using var frame = ScreenCapture.CaptureWindowFrame(info.Handle);
+        if (frame is null)
+            throw ElementCapture.NoWgcFrame(info);
 
         // 2. Buttons.
         var buttons = nodes.Where(n => n.ControlType.Equals("Button", StringComparison.OrdinalIgnoreCase)).ToArray();
         CaptureNodes(nodes, frame, sink, "buttons", manifest, "button",
-            n => n.ControlType.Equals("Button", StringComparison.OrdinalIgnoreCase), ref mode);
+            n => n.ControlType.Equals("Button", StringComparison.OrdinalIgnoreCase));
 
         // 3. Titlebar. Calculator exposes the frame titlebar as a Window element with
         // AutomationId "TitleBar"; its bottom edge gives the exact strip height.
@@ -61,9 +62,9 @@ public static class DemoCalcCommand
             ? Math.Max(1, titleBarNode.Bounds.Bottom - winBounds.Y)
             : TitleStripHeight(info.Handle);
         var strip = new Rectangle(winBounds.X, winBounds.Y, winBounds.Width, Math.Min(stripHeight, winBounds.Height));
-        SaveRegion(frame, strip, sink, "titlebar/titlebar.png", manifest, "titlebar", "window titlebar strip", ref mode);
+        SaveRegion(frame, strip, sink, "titlebar/titlebar.png", manifest, "titlebar", "window titlebar strip");
         CaptureNodes(nodes, frame, sink, "titlebar/parts", manifest, "titlebar-part",
-            n => n.Id != 0 && n.HasBounds && Contains(strip, n.Bounds), ref mode);
+            n => n.Id != 0 && n.HasBounds && Contains(strip, n.Bounds));
 
         // 4. Icon: Calculator draws its app icon inside the titlebar strip, left of the
         // app-name text. It is not exposed via UIA, so capture the region between the app
@@ -75,7 +76,7 @@ public static class DemoCalcCommand
         var iconRect = new Rectangle(coreX, winBounds.Y,
             Math.Max(1, Math.Min(iconRight - coreX, winBounds.Right - coreX)),
             Math.Min(stripHeight, winBounds.Height));
-        SaveRegion(frame, iconRect, sink, "icon.png", manifest, "icon", "app icon area (titlebar, left of title text)", ref mode);
+        SaveRegion(frame, iconRect, sink, "icon.png", manifest, "icon", "app icon area (titlebar, left of title text)");
 
         // 5. Sidebar: navigation items individually plus the pane/list that wraps them.
         // The pane only exists in the UIA tree while open; opening it is opt-in.
@@ -111,14 +112,14 @@ public static class DemoCalcCommand
                 {
                     var rel = sink.Save(openFrame.Bitmap, "window-pane-open.png");
                     manifest.Add(rel, "window", info.Title + " (navigation pane open)", winBounds);
+                    CaptureSidebar(openNodes, openFrame, sink, manifest);
                 }
                 else
                 {
-                    SaveRegion(null, winBounds, sink, "window-pane-open.png", manifest, "window",
-                        info.Title + " (navigation pane open)", ref mode);
+                    Console.Error.WriteLine(
+                        "screenox: warning: no usable WGC frame for the open-pane view; " +
+                        "skipping pane captures (WGC-only, no screen pixel fallback).");
                 }
-
-                CaptureSidebar(openNodes, openFrame, sink, manifest, ref mode);
 
                 var closeToggle = openNodes.FirstOrDefault(n =>
                     n.AutomationId.Contains("TogglePane", StringComparison.OrdinalIgnoreCase));
@@ -132,10 +133,10 @@ public static class DemoCalcCommand
         }
         else
         {
-            CaptureSidebar(nodes, frame, sink, manifest, ref mode);
+            CaptureSidebar(nodes, frame, sink, manifest);
         }
 
-        manifest.Mode = mode;
+        manifest.Mode = "wgc";
         manifest.Write(Path.Combine(outDir, "manifest.json"));
 
         Console.WriteLine();
@@ -145,56 +146,58 @@ public static class DemoCalcCommand
         return 0;
     }
 
-    private static void CaptureSidebar(IReadOnlyList<UiaNode> nodes, WindowFrame? frame, CaptureSink sink, Manifest manifest, ref string mode)
+    private static void CaptureSidebar(IReadOnlyList<UiaNode> nodes, WindowFrame frame, CaptureSink sink, Manifest manifest)
     {
         var navItems = FindNavItems(nodes);
         CaptureNodes(nodes, frame, sink, "sidebar/items", manifest, "sidebar-item",
             n => n.ControlType.Equals("ListItem", StringComparison.OrdinalIgnoreCase)
-                || n.ControlType.Equals("MenuItem", StringComparison.OrdinalIgnoreCase), ref mode);
+                || n.ControlType.Equals("MenuItem", StringComparison.OrdinalIgnoreCase));
 
         // Sidebar in whole: the lowest common ancestor of all nav items (Calculator's
         // SplitView PaneRoot). Sections: the List/Pane scrollers inside it.
         var lca = LowestCommonAncestor(nodes, navItems);
         if (lca is not null)
-            CaptureNodes(nodes, frame, sink, "sidebar", manifest, "sidebar-whole", n => n.Id == lca.Id, ref mode);
+            CaptureNodes(nodes, frame, sink, "sidebar", manifest, "sidebar-whole", n => n.Id == lca.Id);
         foreach (var section in SidebarSections(nodes, navItems, lca))
-            CaptureNodes(nodes, frame, sink, "sidebar/sections", manifest, "sidebar-section", n => n.Id == section.Id, ref mode);
+            CaptureNodes(nodes, frame, sink, "sidebar/sections", manifest, "sidebar-section", n => n.Id == section.Id);
     }
 
-    /// <summary>Saves one screen-space region, cropped from the WGC frame when possible.</summary>
-    private static void SaveRegion(WindowFrame? frame, Rectangle screenRect, CaptureSink sink, string relPath,
-        Manifest manifest, string kind, string label, ref string mode)
+    /// <summary>Saves one screen-space region, cropped and clipped from the validated WGC
+    /// frame. Regions fully outside the frame are skipped - never captured from screen.</summary>
+    private static void SaveRegion(WindowFrame frame, Rectangle screenRect, CaptureSink sink, string relPath,
+        Manifest manifest, string kind, string label)
     {
-        var clamped = Rectangle.Intersect(screenRect, ScreenCapture.VirtualScreen);
-        if (clamped.Width <= 0 || clamped.Height <= 0)
+        var crop = ScreenCapture.CropFrame(frame, screenRect);
+        if (crop is null)
             return;
-        using var bmp = ElementCapture.CaptureElement(frame, screenRect, clamped, ref mode);
-        if (bmp is null)
-            return;
-        var rel = sink.Save(bmp, relPath);
-        manifest.Add(rel, kind, label, clamped);
+        using (crop.Bitmap)
+        {
+            var rel = sink.Save(crop.Bitmap, relPath);
+            manifest.Add(rel, kind, label, crop.ScreenRect);
+        }
     }
 
-    /// <summary>Captures every node matching the filter, cropped from the WGC frame when possible.</summary>
+    /// <summary>Captures every node matching the filter, cropped and clipped from the
+    /// validated WGC frame. Nodes fully outside the frame are skipped.</summary>
     private static void CaptureNodes(
-        IReadOnlyList<UiaNode> nodes, WindowFrame? frame, CaptureSink sink, string groupDir, Manifest manifest, string kind,
-        Func<UiaNode, bool> filter, ref string mode)
+        IReadOnlyList<UiaNode> nodes, WindowFrame frame, CaptureSink sink, string groupDir, Manifest manifest, string kind,
+        Func<UiaNode, bool> filter)
     {
         foreach (var node in nodes.Where(filter))
         {
             if (!node.HasBounds)
                 continue;
-            var clamped = Rectangle.Intersect(node.Bounds, ScreenCapture.VirtualScreen);
-            if (clamped.Width <= 0 || clamped.Height <= 0)
+            var crop = ScreenCapture.CropFrame(frame, node.Bounds);
+            if (crop is null)
                 continue;
             var fileName = $"{node.ElementId}_{Naming.Sanitize(node.ControlType)}_{Naming.Sanitize(node.DisplayName)}.png";
             try
             {
-                using var bmp = ElementCapture.CaptureElement(frame, node.Bounds, clamped, ref mode);
-                if (bmp is null)
-                    continue;
-                var rel = sink.Save(bmp, $"{groupDir}/{fileName}");
-                manifest.Add(rel, kind, node.DisplayName, clamped, node);
+                using (crop.Bitmap)
+                {
+                    var rel = sink.Save(crop.Bitmap, $"{groupDir}/{fileName}");
+                    manifest.Add(rel, kind, node.DisplayName, crop.ScreenRect, node);
+                }
             }
             catch
             {

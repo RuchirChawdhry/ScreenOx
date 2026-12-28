@@ -18,6 +18,12 @@ public sealed record ImageEntry(
     string? AutomationId,
     string? Name);
 
+public sealed record SkippedElement(
+    string ElementId,
+    string ControlType,
+    string Name,
+    string Reason);
+
 /// <summary>JSON manifest written next to every capture: what was captured, where, and the pixels' screen rect.</summary>
 public sealed class Manifest
 {
@@ -32,6 +38,16 @@ public sealed class Manifest
     public string? TargetProcess { get; set; }
     public RectInfo? TargetRect { get; set; }
     public List<ImageEntry> Images { get; } = new();
+    public List<SkippedElement> Skipped { get; } = new();
+
+    public void AddSkipped(UiaNode node, string reason)
+    {
+        Skipped.Add(new SkippedElement(
+            node.ElementId,
+            node.ControlType,
+            node.DisplayName,
+            reason));
+    }
 
     public void Add(string file, string kind, string label, System.Drawing.Rectangle rect, UiaNode? node = null)
     {

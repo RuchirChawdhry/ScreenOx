@@ -96,10 +96,12 @@ public static class Usage
             WGC backend): they read the window's composited surface, so they are correct
             even when the window is occluded - no focus steal, no window-state changes.
             The backend accepts the first frame with any opaque pixel and rejects fully
-            transparent frames. If WGC produces no valid frame, screen pixels are used
-            with a warning (manifest mode "screen"). Minimized windows cannot be captured;
-            restore them manually first. Desktop captures read screen pixels (a monitor
-            has no window handle; window capture is WGC-only).
+            transparent frames. These captures are WGC-only: when no valid frame is
+            available they fail with an actionable error and never substitute screen
+            pixels. Elements are cropped (clipped) from the same validated frame;
+            elements outside it are skipped with a reason in manifest.json. Minimized
+            windows cannot be captured; restore them manually first. Desktop captures
+            read screen pixels (a monitor has no window handle; window capture is WGC-only).
             --open-pane (demo only) toggles Calculator's sidebar via UIA invoke, which may
             activate the app.
 

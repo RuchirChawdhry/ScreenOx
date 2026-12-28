@@ -16,9 +16,11 @@ public sealed record ElementCaptureResult(
 
 /// <summary>
 /// Shared logic for 'capture elements' and 'demo calc': walks the window's whole UIA tree
-/// and captures every element with visible bounds. Elements are cropped from a single
-/// Windows Graphics Capture frame of the window, so captures are correct even when the
-/// window is occluded; elements outside the frame fall back to screen pixels.
+/// and captures every element with visible bounds. All images are cropped (clipped to the
+/// frame) from a single validated Windows Graphics Capture frame of the window, so captures
+/// are correct even when the window is occluded. When no valid WGC frame is available the
+/// capture fails with an actionable error - screen pixels are never substituted. Elements
+/// lying fully outside the frame are skipped and recorded with a reason in the manifest.
 /// Writes window image, elements/, tree.txt and manifest.json via the CaptureSink
 /// (png or jpeg, never bmp).
 /// </summary>
@@ -32,14 +34,13 @@ public static class ElementCapture
 
         var sink = new CaptureSink(outDir, format);
         using var frame = ScreenCapture.CaptureWindowFrame(info.Handle);
-        var mode = frame is not null ? "wgc" : "screen";
         if (frame is null)
-            WarnScreenFallback(info);
+            throw NoWgcFrame(info);
 
         var manifest = new Manifest
         {
             TargetKind = "window-elements",
-            Mode = mode,
+            Mode = "wgc",
             Format = sink.Format,
             TargetTitle = info.Title,
             TargetHandle = info.HandleHex,
@@ -60,67 +61,47 @@ public static class ElementCapture
         foreach (var node in nodes)
         {
             if (!node.HasBounds)
+            {
+                manifest.AddSkipped(node, "no visible bounds (nonvisual, offscreen, or empty)");
                 continue;
-            var clamped = Rectangle.Intersect(node.Bounds, ScreenCapture.VirtualScreen);
-            if (clamped.Width <= 0 || clamped.Height <= 0)
+            }
+            var crop = ScreenCapture.CropFrame(frame, node.Bounds);
+            if (crop is null)
+            {
+                manifest.AddSkipped(node, "element lies outside the captured window frame");
                 continue;
+            }
 
             var fileName = $"{node.ElementId}_{Naming.Sanitize(node.ControlType)}_{Naming.Sanitize(node.DisplayName)}.png";
             try
             {
-                using var bmp = CaptureElement(frame, node.Bounds, clamped, ref mode);
-                if (bmp is null)
-                    continue;
-                var rel = sink.Save(bmp, $"elements/{fileName}");
-                files[node.Id] = Path.GetFileName(rel);
-                manifest.Add(rel, "element", node.DisplayName, clamped, node);
-                captured++;
+                using (crop.Bitmap)
+                {
+                    var rel = sink.Save(crop.Bitmap, $"elements/{fileName}");
+                    files[node.Id] = Path.GetFileName(rel);
+                    manifest.Add(rel, "element", node.DisplayName, crop.ScreenRect, node);
+                    captured++;
+                }
             }
-            catch
+            catch (Exception ex)
             {
-                // Element vanished or is not capturable; skip.
+                manifest.AddSkipped(node, $"capture failed: {ex.Message}");
             }
         }
 
-        manifest.Mode = mode;
         manifest.Write(Path.Combine(sink.OutDir, "manifest.json"));
-        return new ElementCaptureResult(nodes.Count, captured, nodes, files, manifest, mode);
+        return new ElementCaptureResult(nodes.Count, captured, nodes, files, manifest, "wgc");
     }
 
-    /// <summary>Crops an element from the WGC frame, falling back to screen pixels.</summary>
-    internal static Bitmap? CaptureElement(WindowFrame? frame, Rectangle screenRect, Rectangle clamped, ref string mode)
+    internal static void SaveWindowImage(WindowInfo info, WindowFrame frame, Rectangle winBounds, CaptureSink sink, Manifest manifest)
     {
-        if (frame is not null)
-        {
-            var cropped = ScreenCapture.Crop(frame, screenRect);
-            if (cropped is not null)
-                return cropped;
-            mode = "mixed"; // Element extends outside the window frame (popup, flyout).
-        }
-        try { return ScreenCapture.CaptureRectangle(clamped); }
-        catch { return null; }
+        var rel = sink.Save(frame.Bitmap, "window.png");
+        manifest.Add(rel, "window", info.Title, winBounds);
     }
 
-    internal static void SaveWindowImage(WindowInfo info, WindowFrame? frame, Rectangle winBounds, CaptureSink sink, Manifest manifest)
-    {
-        if (frame is not null)
-        {
-            var rel = sink.Save(frame.Bitmap, "window.png");
-            manifest.Add(rel, "window", info.Title, winBounds);
-            return;
-        }
-        using var bmp = ScreenCapture.CaptureRectangle(winBounds);
-        var fallbackRel = sink.Save(bmp, "window.png");
-        manifest.Add(fallbackRel, "window", info.Title, winBounds);
-    }
-
-    internal static void WarnScreenFallback(WindowInfo info)
-    {
-        var covered = WindowVisibility.CoveredFraction(info);
-        Console.Error.WriteLine(
-            $"screenox: warning: no usable WGC surface for '{info.Title}'; using screen pixels" +
-            (covered > 0.2
-                ? $" ({covered:P0} covered by other windows - captures may be incomplete)."
-                : "."));
-    }
+    /// <summary>Actionable error shared by all WGC-only capture commands.</summary>
+    internal static InvalidOperationException NoWgcFrame(WindowInfo info) => new(
+        $"'{info.Title}' ({info.HandleHex}) has no usable WGC frame (blank, unrendered, cloaked, or capture-protected surface). " +
+        "Window, element, and taskbar captures are WGC-only and never substitute screen pixels. " +
+        "Ensure the window is rendered and not capture-protected, then retry.");
 }

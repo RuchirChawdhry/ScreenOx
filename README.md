@@ -56,9 +56,12 @@ screenox demo calc [--open-pane]              Benchmark: capture Calculator comp
   rejects fully transparent frames; the stock WgcSharp loop discarded the first frame and
   accepted the second unvalidated, which timed out or returned empty frames for static
   surfaces like the taskbar.
-- If WGC produces no valid frame, screen pixels are used with a warning and the manifest
-  records `mode: "screen"` (occluded areas then show other windows). Window capture never
-  silently substitutes screen pixels for the window surface.
+- Window, element, and taskbar captures are **WGC-only**: when WGC produces no valid frame
+  (blank, unrendered, cloaked, or capture-protected surface) the command fails with an
+  actionable error and a nonzero exit code - screen pixels are never substituted, regardless
+  of occlusion. Element and taskbar-part images are cropped from the same validated frame,
+  clipped to its bounds; elements lying fully outside the frame are skipped and recorded with
+  a reason in `manifest.json` (`Skipped`).
 - **Desktop captures read screen pixels** - a monitor has no window handle, and window
   capture here is WGC-only.
 - **Minimized windows cannot be captured** - restore them manually first.
@@ -79,8 +82,8 @@ Everything goes to `.artifacts/<name>-<timestamp>/` (or `--out <dir>`):
   manifest.json              every image: file, kind, label, screen rect, element id
 ```
 
-The manifest records the capture mode (`wgc`, `screen`, or `mixed`) so agents know whether
-pixels came from the window surface or the screen.
+Window-based captures record `mode: "wgc"`; desktop captures read screen pixels by design.
+Skipped elements are listed in `manifest.json` with their skip reason.
 
 ## Project layout
 

@@ -141,10 +141,11 @@ public static class ScreenCapture
     }
 
     /// <summary>
-    /// Crops a screen-space rectangle out of a WGC window frame.
-    /// Returns null when the rectangle lies (partly) outside the frame.
+    /// Crops a screen-space rectangle out of a validated WGC window frame, clipping it to the
+    /// frame bounds. Returns null when the rectangle lies fully outside the frame - callers
+    /// skip the element with a reason; screen pixels are never substituted.
     /// </summary>
-    public static Bitmap? Crop(WindowFrame frame, Rectangle screenRect)
+    public static FrameCrop? CropFrame(WindowFrame frame, Rectangle screenRect)
     {
         var local = new Rectangle(
             screenRect.X - frame.Origin.X,
@@ -154,6 +155,16 @@ public static class ScreenCapture
         var clamped = Rectangle.Intersect(local, new Rectangle(Point.Empty, frame.Bitmap.Size));
         if (clamped.Width <= 0 || clamped.Height <= 0)
             return null;
-        return frame.Bitmap.Clone(clamped, frame.Bitmap.PixelFormat);
+        var bmp = frame.Bitmap.Clone(clamped, frame.Bitmap.PixelFormat);
+        var clippedScreen = new Rectangle(
+            clamped.X + frame.Origin.X,
+            clamped.Y + frame.Origin.Y,
+            clamped.Width,
+            clamped.Height);
+        return new FrameCrop(bmp, clippedScreen);
     }
 }
+
+/// <summary>A cropped element bitmap plus the screen-space rect its pixels actually cover
+/// (the element rect clipped to the validated frame).</summary>
+public sealed record FrameCrop(Bitmap Bitmap, Rectangle ScreenRect);

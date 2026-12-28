@@ -71,4 +71,19 @@ public class ManifestTests
         Assert.Null(entry.ControlType);
         Assert.Null(entry.AutomationId);
     }
+
+    [Fact]
+    public void AddSkipped_RecordsElementAndReason()
+    {
+        var node = new ScreenOx.Automation.UiaNode(
+            3, 0, 1, null, "MenuItem", "System", "", "", Rectangle.Empty, 0);
+        var manifest = new Manifest { TargetKind = "window-elements" };
+        manifest.AddSkipped(node, "no visible bounds (nonvisual, offscreen, or empty)");
+
+        var entry = Assert.Single(manifest.Skipped);
+        Assert.Equal("e3", entry.ElementId);
+        Assert.Equal("MenuItem", entry.ControlType);
+        Assert.Equal("System", entry.Name);
+        Assert.Equal("no visible bounds (nonvisual, offscreen, or empty)", entry.Reason);
+    }
 }

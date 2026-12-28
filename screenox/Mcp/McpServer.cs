@@ -337,7 +337,7 @@ public static class McpServer
                       ("out_dir", "string", "Output directory"),
                       ("format", "string", "png (default) or jpeg"))),
             Tool("capture_taskbar",
-                "Capture the taskbar from screen pixels, optionally each UIA part. Returns text plus the taskbar image.",
+                "Capture the taskbar via Windows Graphics Capture, optionally each UIA part cropped from the same frame. Returns text plus the taskbar image.",
                 Props(("parts", "string", "'true' to also capture each taskbar part"),
                       ("out_dir", "string", "Output directory"),
                       ("format", "string", "png (default) or jpeg"))),
