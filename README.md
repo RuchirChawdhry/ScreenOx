@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# screenox
+# ScreenOx
 
 A Windows CLI for capturing screenshots of the desktop, windows, the taskbar, and every
 UI Automation element inside a window - built for both humans and agents. Benchmark target:
@@ -14,6 +14,21 @@ Created in [T3 Code](https://t3.codes).
 - Windows 10 1803+ (Windows Graphics Capture)
 - .NET 10 SDK
 - [go-task](https://taskfile.dev) (`scoop install task`) for the task runner
+
+## Install the .NET tool
+
+On Windows 11, install the .NET 10 SDK and .NET 10 Windows Desktop Runtime, then:
+
+```powershell
+dotnet tool install --global ScreenOx
+screenox --help
+screenox list windows
+screenox capture window Calculator
+```
+
+For an update, run `dotnet tool update --global ScreenOx`. Agents can launch the
+stdio MCP server with command `screenox` and arguments `["mcp"]`.
+Windows is required; the .NET tool package does not support Linux or macOS.
 
 ## Quick start
 
@@ -106,6 +121,28 @@ Example capture contents:
 Window-based captures record `mode: "wgc"`; desktop captures read screen pixels by design.
 Skipped elements are listed in `manifest.json` with their skip reason.
 
+## NuGet tool package
+
+- Repository: https://github.com/RuchirChawdhry/ScreenOx (also the package's
+  `RepositoryUrl`/`PackageProjectUrl`).
+- `task pack` publishes the app framework-dependent (`net10.0-windows`, Release) and packs
+  the lean tool package **ScreenOx 0.4.0** into `.artifacts/nuget` using the dedicated
+  `packaging/screenox.Packaging.csproj` (net10.0).
+- Package layout: `tools/net10.0/any/` with `screenox.dll`, `screenox.deps.json`,
+  `screenox.runtimeconfig.json`, all runtime dependency DLLs, and
+  `DotnetToolSettings.xml` (`Name=screenox`, `EntryPoint=screenox.dll`, `Runner=dotnet`).
+  The exe host, PDBs and the Windows SDK projection DLL are excluded; dependencies are
+  bundled, so install needs no restore from a remote feed.
+- `task smoke-install` installs from the local `.artifacts/nuget` feed into an isolated
+  `--tool-path` (`.artifacts/tool-install`) and runs the installed shim.
+- Caveat: the exe host (which carries the DPI-aware `app.manifest`) is not packed; the
+  `dotnet` shim hosts `screenox.dll`, so DPI awareness follows the runtime host rather
+  than the exe manifest. No OS display settings are changed.
+- Releases publish from GitHub Actions (`.github/workflows/nuget-release.yml`): a strict
+  vSemVer tag (`v0.4.0`) triggers build/test/pack/install-smoke and publishes to NuGet.org
+  via OIDC trusted publishing (no long-lived API keys). `workflow_dispatch` validates only. See
+  [docs/nuget-trusted-publishing.md](docs/nuget-trusted-publishing.md).
+
 ## Project layout
 
 ```
@@ -116,6 +153,9 @@ screenox/            the CLI
   Commands/          list / capture / tree / demo commands
   Output/            manifest + file naming
 screenox.Tests/      xUnit tests for the pure logic (run with: task test)
+.github/workflows/   nuget-release.yml CI/release pipeline
+scripts/             install.ps1, mcp-stdio-smoke.py (headless MCP smoke)
+docs/                nuget-trusted-publishing.md release policy
 Taskfile.yml         build / test / run / demo / smoke / verify / clean
 ```
 
@@ -123,3 +163,4 @@ Taskfile.yml         build / test / run / demo / smoke / verify / clean
 
 - [SCREENSHOT-RESEARCH.md](SCREENSHOT-RESEARCH.md) - survey of Windows capture methods + empirical WGC findings
 - [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) - licenses for vendored code
+- [docs/nuget-trusted-publishing.md](docs/nuget-trusted-publishing.md) - NuGet.org OIDC trusted publishing policy

@@ -53,6 +53,23 @@ tasks:
       - dotnet run --project screenox --no-build -- list windows
       - dotnet run --project screenox --no-build -- capture taskbar --parts
 
+  pack:
+    desc: Publish framework-dependent and pack the lean NuGet tool package (ScreenOx 0.4.0) into .artifacts/nuget
+    deps: [build]
+    cmds:
+      - powershell -NoProfile -Command "if (Test-Path .artifacts/publish) { Remove-Item -Recurse -Force .artifacts/publish }"
+      - dotnet publish screenox/screenox.csproj -c Release -o .artifacts/publish/net10.0 --nologo --self-contained false
+      - dotnet pack packaging/screenox.Packaging.csproj -c Release -o .artifacts/nuget --nologo
+
+  smoke-install:
+    desc: Isolated tool install smoke - install ScreenOx from the local .artifacts/nuget feed into .artifacts/tool-install (--tool-path only) and run the installed shim
+    deps: [pack]
+    cmds:
+      - powershell -NoProfile -Command "if (Test-Path .artifacts/tool-install) { Remove-Item -Recurse -Force .artifacts/tool-install }"
+      - dotnet tool install ScreenOx --version 0.4.0 --add-source .artifacts/nuget --tool-path .artifacts/tool-install
+      - .artifacts/tool-install/screenox list screens
+      - .artifacts/tool-install/screenox capture taskbar --parts
+
   verify:
     desc: Build, test, and smoke check
     deps: [test, smoke]

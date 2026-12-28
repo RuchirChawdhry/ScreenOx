@@ -33,3 +33,6 @@ SOFTWARE.
 
 The vendored file depends on [Vortice.Direct3D11](https://github.com/amerkoleci/Vortice.Windows)
 (MIT) and Microsoft.Extensions.Logging.Abstractions (MIT), referenced as NuGet packages.
+
+Bundled NuGet dependency notices (licenses per package) are in `DependencyNotices.md`,
+packaged alongside this file.

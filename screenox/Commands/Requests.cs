@@ -108,9 +108,9 @@ public static class CaptureTargets
         return dir;
     }
 
-    private static string RequireAbsolute(string dir, string source)
+    private static string RequireAbsolute(string? dir, string source)
     {
-        if (!Path.IsPathFullyQualified(dir))
+        if (string.IsNullOrWhiteSpace(dir) || !Path.IsPathFullyQualified(dir))
             throw new InvalidOperationException($"{source} must be an absolute path, got '{dir}'.");
         return dir;
     }

@@ -1,0 +1,144 @@
+# NuGet release pipeline for the ScreenOx .NET tool package.
+#
+# - workflow_dispatch: validation only (build, test, pack, install smoke, artifact).
+#   Never publishes, even when dispatched on a tag.
+# - push of a strict vSemVer tag (vMAJOR.MINOR.PATCH[-prerelease]; no +build
+#   metadata, no leading-zero numeric prerelease identifiers): same validation,
+#   then publish to NuGet.org from the `nuget` environment using OIDC trusted
+#   publishing (NuGet/login@v1 + vars.NUGET_USER, short-lived --api-key, no PAT).
+#   The tag version must match packaging/screenox.Packaging.csproj <Version> and
+#   the MCP ServerVersion constant in screenox/Mcp/McpServer.cs.
+#
+# CI runs no interactive screenshot capture: the pack/install smoke is limited to
+# CLI --help and MCP initialize + tools/list (scripts/mcp-stdio-smoke.py). Real
+# capture validation happens locally via `task smoke-install` before tagging.
+name: nuget-release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Derive and validate package version
+        shell: bash
+        id: version
+        run: |
+          set -euo pipefail
+          csproj_version="$(grep -oPm1 '(?<=<Version>)[^<]+' packaging/screenox.Packaging.csproj)"
+          mcp_version="$(grep -oPm1 '(?<=ServerVersion = ")[^"]+' screenox/Mcp/McpServer.cs)"
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF_TYPE" == "tag" ]]; then
+            tag="$GITHUB_REF_NAME"
+            if [[ "$tag" == *+* ]]; then
+              echo "::error::Tag '$tag' must not contain +build metadata (NuGet normalization collision)"
+              exit 1
+            fi
+            # Strict vSemVer without build metadata: vMAJOR.MINOR.PATCH[-prerelease]
+            if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-([0-9A-Za-z-]+)(\.[0-9A-Za-z-]+)*)?$ ]]; then
+              echo "::error::Tag '$tag' is not strict vSemVer (expected vMAJOR.MINOR.PATCH[-prerelease])"
+              exit 1
+            fi
+            rest="${tag#v}"
+            if [[ "$rest" == *-* ]]; then
+              IFS='.' read -ra ids <<< "${rest#*-}"
+              for id in "${ids[@]}"; do
+                if [[ "$id" =~ ^0[0-9]+$ ]]; then
+                  echo "::error::Prerelease identifier '$id' in '$tag' has leading zeros"
+                  exit 1
+                fi
+              done
+            fi
+            version="$rest"
+            if [[ "$version" != "$csproj_version" || "$version" != "$mcp_version" ]]; then
+              echo "::error::Tag version '$version' must match packaging csproj ($csproj_version) and MCP ServerVersion ($mcp_version); bump both before tagging"
+              exit 1
+            fi
+          else
+            # Manual dispatch: validation only, pack the csproj version.
+            version="$csproj_version"
+          fi
+          echo "Package version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore, build, test
+        run: |
+          dotnet restore screenox/screenox.csproj --nologo
+          dotnet restore screenox.Tests/screenox.Tests.csproj --nologo
+          dotnet restore packaging/screenox.Packaging.csproj --nologo
+          dotnet build screenox.Tests/screenox.Tests.csproj -c Release --nologo
+          dotnet test screenox.Tests/screenox.Tests.csproj -c Release --no-build --nologo
+
+      - name: Publish and pack
+        shell: bash
+        run: |
+          dotnet publish screenox/screenox.csproj -c Release -o "$GITHUB_WORKSPACE/.artifacts/publish/net10.0" --nologo --self-contained false
+          dotnet pack packaging/screenox.Packaging.csproj -c Release -o "$GITHUB_WORKSPACE/.artifacts/nuget" --nologo -p:Version=${{ steps.version.outputs.version }}
+
+      - name: Verify packed nuspec version and layout
+        shell: bash
+        run: |
+          python -c "import glob,zipfile; v='${{ steps.version.outputs.version }}'; p=glob.glob('.artifacts/nuget/ScreenOx.*.nupkg'); assert len(p)==1, p; z=zipfile.ZipFile(p[0]); n=z.read('ScreenOx.nuspec').decode(); assert '<version>'+v+'</version>' in n; names=z.namelist(); assert 'tools/net10.0/any/screenox.dll' in names; assert 'tools/net10.0/any/DotnetToolSettings.xml' in names; assert not any(x.endswith('.exe') or x.endswith('.pdb') or 'Windows.SDK.NET' in x for x in names); print('nuspec version', v, 'OK,', len(names), 'entries')"
+
+      - name: Install smoke (CLI help + MCP initialize/tools/list)
+        shell: bash
+        run: |
+          dotnet tool install ScreenOx --version ${{ steps.version.outputs.version }} --add-source "$GITHUB_WORKSPACE/.artifacts/nuget" --tool-path "$GITHUB_WORKSPACE/.artifacts/tool-install"
+          .artifacts/tool-install/screenox --help
+          python scripts/mcp-stdio-smoke.py .artifacts/tool-install/screenox.exe
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenox-nupkg-${{ steps.version.outputs.version }}
+          path: .artifacts/nuget/*.nupkg
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: validate
+    runs-on: windows-latest
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Authenticate to NuGet.org (OIDC trusted publishing)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Download package artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: screenox-nupkg-${{ needs.validate.outputs.version }}
+          path: .artifacts/nuget
+
+      - name: Push to NuGet.org
+        shell: bash
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "$GITHUB_WORKSPACE"/.artifacts/nuget/ScreenOx.*.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"

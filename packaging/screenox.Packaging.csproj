@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Dedicated net10.0 packaging project for the lean ScreenOx .NET tool package.
+
+    Packs the framework-dependent publish output of ../screenox (net10.0-windows)
+    into tools/net10.0/any/ together with DotnetToolSettings.xml
+    (Name=screenox, EntryPoint=screenox.dll, Runner=dotnet).
+
+    - Exe host and PDB files are excluded; no duplicate publish paths (default
+      None items are disabled so every file is packed exactly once).
+    - The Windows SDK projection DLL (Microsoft.Windows.SDK.NET.dll) is excluded;
+      retargeting the app to net10.0-windows already removes it from publish.
+    - All runtime dependency DLLs are bundled in tools/, so the nuspec carries no
+      package dependencies and install needs no restore from a remote feed.
+
+    ScreenOxPublishDir defaults to the repo-root .artifacts/publish/net10.0 folder the
+    Taskfile 'pack' task publishes to; override with an absolute -p:ScreenOxPublishDir
+    when packing from elsewhere. Override PackageId/Version for probes.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultNoneItems>false</EnableDefaultNoneItems>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <PackageId>ScreenOx</PackageId>
+    <Version>0.4.0</Version>
+    <Authors>Ruchir Chawdhry</Authors>
+    <Description>Windows screenshot CLI and MCP server for passive window, desktop, taskbar and UI Automation element capture. Requires .NET 10 Windows Desktop Runtime.</Description>
+    <PackageTags>screenshot;cli;mcp;windows;ui-automation;wgc</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/RuchirChawdhry/ScreenOx</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/RuchirChawdhry/ScreenOx</PackageProjectUrl>
+    <PackageType>DotnetTool</PackageType>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <!-- Default publish folder: repo-root .artifacts/publish/net10.0 (the Taskfile
+         'pack' task publishes there). Override with an absolute -p:ScreenOxPublishDir. -->
+    <ScreenOxPublishDir Condition="'$(ScreenOxPublishDir)' == ''">$(MSBuildThisFileDirectory)..\.artifacts\publish\net10.0\</ScreenOxPublishDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="DotnetToolSettings.xml" Pack="true" PackagePath="tools/net10.0/any/DotnetToolSettings.xml" />
+    <None Include="$(ScreenOxPublishDir)**/*"
+          Exclude="$(ScreenOxPublishDir)**\*.exe;$(ScreenOxPublishDir)**\*.pdb;$(ScreenOxPublishDir)Microsoft.Windows.SDK.NET.dll"
+          Pack="true"
+          PackagePath="tools/net10.0/any/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- License, notices and readme at the package root. -->
+    <None Include="..\LICENSE" Pack="true" PackagePath="\" />
+    <None Include="..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="THIRD-PARTY-NOTICES.md" />
+    <None Include="DependencyNotices.md" Pack="true" PackagePath="DependencyNotices.md" />
+    <None Include="..\README.md" Pack="true" PackagePath="README.md" />
+  </ItemGroup>
+
+</Project>
