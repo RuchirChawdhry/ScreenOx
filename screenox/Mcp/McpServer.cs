@@ -6,14 +6,15 @@ using ScreenOx.Native;
 namespace ScreenOx.Mcp;
 
 /// <summary>
-/// Minimal stdio MCP server (newline-delimited JSON-RPC 2.0). Tools wrap the existing
-/// command classes with Console.Out redirected, so the protocol channel stays clean;
-/// warnings still go to stderr. Capture tools return text plus base64 image content
-/// blocks (png or jpeg, never bmp) so agents can see the screenshots.
+/// Minimal stdio MCP server (newline-delimited JSON-RPC 2.0). Tools build structured
+/// request records and call command classes directly with Console.Out redirected, so
+/// the protocol channel stays clean; warnings still go to stderr. Capture tools return
+/// text plus base64 image content blocks (png or jpeg, never bmp) so agents can see
+/// the screenshots.
 /// </summary>
 public static class McpServer
 {
-    private const string ServerVersion = "0.3.0";
+    private const string ServerVersion = "0.4.0";
     private static readonly string[] SupportedVersions = { "2024-11-05", "2025-03-26", "2025-06-18" };
 
     public static int Run()
@@ -164,17 +165,25 @@ public static class McpServer
 
     private static JsonObject ToolCaptureWindow(JsonObject? args)
     {
-        var query = Required(args, "query");
-        var outDir = OutDir(args, "capture_window");
-        var output = RunCapturingOutput(() => CaptureCommands.Window(BuildArgs(args, query, outDir)));
+        var targets = ResolveTargets(args);
+        var req = new WindowCaptureRequest(
+            Targets: targets,
+            OutDir: Optional(args, "out_dir"),
+            Format: Optional(args, "format"));
+        var outDir = CaptureTargets.OutDir("mcp-capture_window", req.OutDir, targets);
+        var output = RunCapturingOutput(() => CaptureCommands.Window(req with { OutDir = outDir }));
         return ToolResult(output, CollectImages(outDir, new[] { "window.png", "window.jpg" }, SearchOption.AllDirectories, max: 3));
     }
 
     private static JsonObject ToolCaptureElements(JsonObject? args)
     {
-        var query = Required(args, "query");
-        var outDir = OutDir(args, "capture_elements");
-        var output = RunCapturingOutput(() => CaptureCommands.Elements(BuildArgs(args, query, outDir)));
+        var targets = ResolveTargets(args);
+        var req = new ElementsCaptureRequest(
+            Targets: targets,
+            OutDir: Optional(args, "out_dir"),
+            Format: Optional(args, "format"));
+        var outDir = CaptureTargets.OutDir("mcp-capture_elements", req.OutDir, targets);
+        var output = RunCapturingOutput(() => CaptureCommands.Elements(req with { OutDir = outDir }));
         // Many images per call: return the text summary and paths only.
         return ToolResult(output + "\nimages: " + string.Join(", ", Directory.EnumerateFiles(outDir, "*.*", SearchOption.AllDirectories)
             .Where(f => f.EndsWith(".png") || f.EndsWith(".jpg")).Take(50)), new List<JsonObject>());
@@ -182,42 +191,49 @@ public static class McpServer
 
     private static JsonObject ToolCaptureElement(JsonObject? args)
     {
-        var query = Required(args, "query");
-        var element = Required(args, "element");
-        var outDir = OutDir(args, "capture_element");
-        var cmdArgs = new List<string> { query, element, "--out", outDir };
-        if (Optional(args, "format") is { } format) { cmdArgs.Add("--format"); cmdArgs.Add(format); }
-        var output = RunCapturingOutput(() => CaptureCommands.Element(cmdArgs.ToArray()));
+        var targets = ResolveTargets(args);
+        var req = new ElementCaptureRequest(
+            Targets: targets,
+            ElementIdOrName: Required(args, "element"),
+            OutDir: Optional(args, "out_dir"),
+            Format: Optional(args, "format"));
+        var outDir = CaptureTargets.OutDir("mcp-capture_element", req.OutDir, targets);
+        var output = RunCapturingOutput(() => CaptureCommands.Element(req with { OutDir = outDir }));
         return ToolResult(output, CollectImages(outDir, new[] { "*.png", "*.jpg" }, SearchOption.AllDirectories, max: 3));
     }
 
     private static JsonObject ToolCaptureDesktop(JsonObject? args)
     {
-        var outDir = OutDir(args, "capture_desktop");
-        var cmdArgs = new List<string> { "--out", outDir };
-        if (Optional(args, "monitor") is { } monitor) { cmdArgs.Add("--monitor"); cmdArgs.Add(monitor); }
-        if (Optional(args, "format") is { } format) { cmdArgs.Add("--format"); cmdArgs.Add(format); }
-        var output = RunCapturingOutput(() => CaptureCommands.Desktop(cmdArgs.ToArray()));
+        var req = new DesktopCaptureRequest(
+            Monitor: Optional(args, "monitor"),
+            OutDir: Optional(args, "out_dir"),
+            Format: Optional(args, "format"));
+        var outDir = CaptureTargets.OutDir("mcp-capture_desktop", req.OutDir);
+        var output = RunCapturingOutput(() => CaptureCommands.Desktop(req with { OutDir = outDir }));
         return ToolResult(output, CollectImages(outDir, new[] { "*.png", "*.jpg" }, SearchOption.TopDirectoryOnly, max: 1));
     }
 
     private static JsonObject ToolCaptureTaskbar(JsonObject? args)
     {
-        var outDir = OutDir(args, "capture_taskbar");
-        var cmdArgs = new List<string> { "--out", outDir };
-        if (Optional(args, "parts") is { } parts && bool.TryParse(parts, out var p) && p) cmdArgs.Add("--parts");
-        if (Optional(args, "format") is { } format) { cmdArgs.Add("--format"); cmdArgs.Add(format); }
-        var output = RunCapturingOutput(() => CaptureCommands.Taskbar(cmdArgs.ToArray()));
+        var partsStr = Optional(args, "parts");
+        var req = new TaskbarCaptureRequest(
+            Parts: partsStr is not null && bool.TryParse(partsStr, out var p) && p,
+            OutDir: Optional(args, "out_dir"),
+            Format: Optional(args, "format"));
+        var outDir = CaptureTargets.OutDir("mcp-capture_taskbar", req.OutDir);
+        var output = RunCapturingOutput(() => CaptureCommands.Taskbar(req with { OutDir = outDir }));
         return ToolResult(output, CollectImages(outDir, new[] { "taskbar.png", "taskbar.jpg" }, SearchOption.TopDirectoryOnly, max: 1));
     }
 
     private static JsonObject ToolGetTree(JsonObject? args)
     {
-        var query = Required(args, "query");
-        var cmdArgs = new List<string> { query };
-        if (Optional(args, "max_depth") is { } depth) { cmdArgs.Add("--max-depth"); cmdArgs.Add(depth); }
-        if (Optional(args, "out_dir") is { } outDir) { cmdArgs.Add("--out"); cmdArgs.Add(outDir); }
-        var output = RunCapturingOutput(() => TreeCommand.Run(cmdArgs.ToArray()));
+        var targets = ResolveTargets(args);
+        var depthStr = Optional(args, "max_depth");
+        var req = new TreeRequest(
+            Targets: targets,
+            MaxDepth: depthStr is not null && int.TryParse(depthStr, out var d) ? d : null,
+            OutDir: Optional(args, "out_dir"));
+        var output = RunCapturingOutput(() => TreeCommand.Run(req));
         const int maxChars = 20000;
         if (output.Length > maxChars)
             output = output[..maxChars] + "\n... (truncated)";
@@ -226,17 +242,10 @@ public static class McpServer
 
     // ----- helpers -----
 
-    private static string[] BuildArgs(JsonObject? args, string query, string outDir)
+    private static IReadOnlyList<WindowInfo> ResolveTargets(JsonObject? args)
     {
-        var cmdArgs = new List<string> { query, "--out", outDir };
-        if (Optional(args, "format") is { } format) { cmdArgs.Add("--format"); cmdArgs.Add(format); }
-        return cmdArgs.ToArray();
-    }
-
-    private static string OutDir(JsonObject? args, string tool)
-    {
-        return Optional(args, "out_dir")
-            ?? Path.Combine(".artifacts", $"mcp-{tool}-{DateTime.Now:yyyyMMdd-HHmmss}");
+        var query = Required(args, "query");
+        return WindowFinder.FindAll(query);
     }
 
     private static string Required(JsonObject? args, string name)
@@ -315,7 +324,7 @@ public static class McpServer
             Tool("capture_window",
                 "Capture one or ALL fuzzy-matching windows (each match into its own subfolder) via Windows Graphics Capture; works on occluded windows. Returns text plus up to 3 images.",
                 Props(("query", "string", "Fuzzy window query (required)"),
-                      ("out_dir", "string", "Output directory (default .artifacts/mcp-capture_window-<ts>)"),
+                      ("out_dir", "string", "Output directory (default .artifacts/mcp-capture_window-<app>-<ts>)"),
                       ("format", "string", "png (default) or jpeg - never bmp")),
                 required: new[] { "query" }),
             Tool("capture_elements",

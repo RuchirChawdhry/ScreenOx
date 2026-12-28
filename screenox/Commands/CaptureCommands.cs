@@ -8,15 +8,13 @@ namespace ScreenOx.Commands;
 
 public static class CaptureCommands
 {
-    public static int Desktop(string[] args)
+    public static int Desktop(DesktopCaptureRequest req)
     {
-        var opts = Options.Parse(args);
-        var outDir = opts.OutDir("desktop");
-        var sink = new CaptureSink(outDir, opts.Get("format"));
+        var outDir = CaptureTargets.OutDir("desktop", req.OutDir);
+        var sink = new CaptureSink(outDir, req.Format);
         var manifest = new Manifest { TargetKind = "desktop", Format = sink.Format };
 
-        var monitorArg = opts.Get("monitor");
-        if (monitorArg is null || monitorArg.Equals("all", StringComparison.OrdinalIgnoreCase))
+        if (req.Monitor is null || req.Monitor.Equals("all", StringComparison.OrdinalIgnoreCase))
         {
             var rect = ScreenCapture.VirtualScreen;
             CaptureRegion(rect, "desktop.png", sink, manifest, "desktop", "all monitors (virtual screen)");
@@ -25,7 +23,7 @@ public static class CaptureCommands
         else
         {
             var monitors = ScreenCapture.GetMonitors();
-            if (!int.TryParse(monitorArg, out var index) || index < 0 || index >= monitors.Count)
+            if (!int.TryParse(req.Monitor, out var index) || index < 0 || index >= monitors.Count)
                 throw new ArgumentException($"--monitor must be 0..{monitors.Count - 1} or 'all'");
             var m = monitors[index];
             CaptureRegion(m.Bounds, $"monitor-{index}.png", sink, manifest, $"monitor {index}", m.Device);
@@ -37,33 +35,16 @@ public static class CaptureCommands
         return 0;
     }
 
-    /// <summary>
-    /// Resolves a fuzzy query to capture targets. A single match captures flat into
-    /// <paramref name="outDir"/>; multiple matches each get their own subfolder so
-    /// every matching window is captured.
-    /// </summary>
-    internal static List<(WindowInfo Info, string Dir)> ResolveTargets(string query, string outDir)
+    public static int Window(WindowCaptureRequest req)
     {
-        var matches = WindowFinder.FindAll(query);
-        if (matches.Count == 1)
-            return new List<(WindowInfo, string)> { (matches[0], outDir) };
-        return matches
-            .Select((m, i) => (m, Path.Combine(outDir, $"{i + 1}-{Naming.Sanitize(m.Title)}-{m.HandleHex}")))
-            .ToList();
-    }
-
-    public static int Window(string[] args)
-    {
-        var opts = Options.Parse(args);
-        var query = opts.RequiredPositional(0, "window query (handle, pid, or fuzzy title/process match)");
-        var outDir = opts.OutDir("window");
-        var targets = ResolveTargets(query, outDir);
+        var outDir = CaptureTargets.OutDir("window", req.OutDir, req.Targets);
+        var targets = CaptureTargets.Resolve(req.Targets, outDir);
 
         var failures = 0;
         var errors = new List<string>();
         foreach (var (info, dir) in targets)
         {
-            try { CaptureOneWindow(info, dir, opts.Get("format")); }
+            try { CaptureOneWindow(info, dir, req.Format); }
             catch (Exception ex)
             {
                 failures++;
@@ -107,11 +88,10 @@ public static class CaptureCommands
         Console.WriteLine($"captured '{info.Title}' ({info.HandleHex}, pid {info.ProcessId}) [wgc] -> {Path.GetFullPath(outDir)}");
     }
 
-    public static int Taskbar(string[] args)
+    public static int Taskbar(TaskbarCaptureRequest req)
     {
-        var opts = Options.Parse(args);
-        var outDir = opts.OutDir("taskbar");
-        var sink = new CaptureSink(outDir, opts.Get("format"));
+        var outDir = CaptureTargets.OutDir("taskbar", req.OutDir);
+        var sink = new CaptureSink(outDir, req.Format);
         var manifest = new Manifest { TargetKind = "taskbar", Mode = "wgc", Format = sink.Format };
 
         var trays = FindTaskbarWindows();
@@ -122,8 +102,7 @@ public static class CaptureCommands
         // captured via Windows Graphics Capture (WgcSharp) like any other window, and
         // parts are cropped (clipped) from that same frame - correct even when the
         // taskbar is occluded. WGC-only: no screen pixel fallback.
-        var wantParts = opts.Has("parts");
-        using var session = wantParts ? new UiaSession() : null;
+        using var session = req.Parts ? new UiaSession() : null;
 
         for (var i = 0; i < trays.Count; i++)
         {
@@ -142,7 +121,7 @@ public static class CaptureCommands
             if (i == 0)
                 manifest.TargetRect = RectInfo.From(tray.Bounds);
 
-            if (wantParts)
+            if (req.Parts)
             {
                 var root = session!.FromHandle(tray.Handle);
                 var nodes = UiaTree.Walk(root);
@@ -183,12 +162,10 @@ public static class CaptureCommands
         return 0;
     }
 
-    public static int Elements(string[] args)
+    public static int Elements(ElementsCaptureRequest req)
     {
-        var opts = Options.Parse(args);
-        var query = opts.RequiredPositional(0, "window query (handle, pid, or fuzzy title/process match)");
-        var outDir = opts.OutDir("elements");
-        var targets = ResolveTargets(query, outDir);
+        var outDir = CaptureTargets.OutDir("elements", req.OutDir, req.Targets);
+        var targets = CaptureTargets.Resolve(req.Targets, outDir);
 
         var failures = 0;
         var errors = new List<string>();
@@ -196,7 +173,7 @@ public static class CaptureCommands
         {
             try
             {
-                var result = ElementCapture.CaptureAll(info, dir, opts.Get("format"));
+                var result = ElementCapture.CaptureAll(info, dir, req.Format);
                 Console.WriteLine($"'{info.Title}': captured {result.Captured} of {result.Total} elements [{result.Mode}] -> {Path.GetFullPath(dir)}");
             }
             catch (Exception ex)
@@ -213,13 +190,10 @@ public static class CaptureCommands
         return 0;
     }
 
-    public static int Element(string[] args)
+    public static int Element(ElementCaptureRequest req)
     {
-        var opts = Options.Parse(args);
-        var query = opts.RequiredPositional(0, "window query (handle, pid, or fuzzy title/process match)");
-        var idOrName = opts.RequiredPositional(1, "element id (e12) or name substring");
-        var outDir = opts.OutDir("element");
-        var targets = ResolveTargets(query, outDir);
+        var outDir = CaptureTargets.OutDir("element", req.OutDir, req.Targets);
+        var targets = CaptureTargets.Resolve(req.Targets, outDir);
 
         var captured = 0;
         var errors = new List<string>();
@@ -227,10 +201,10 @@ public static class CaptureCommands
         {
             try
             {
-                if (CaptureOneElement(info, idOrName, dir, opts.Get("format")))
+                if (CaptureOneElement(info, req.ElementIdOrName, dir, req.Format))
                     captured++;
                 else
-                    Console.Error.WriteLine($"screenox: no element matching '{idOrName}' in '{info.Title}'; skipping");
+                    Console.Error.WriteLine($"screenox: no element matching '{req.ElementIdOrName}' in '{info.Title}'; skipping");
             }
             catch (Exception ex)
             {
@@ -240,7 +214,7 @@ public static class CaptureCommands
         }
         if (captured == 0)
             throw new InvalidOperationException(
-                $"no element matching '{idOrName}' found in any matching window" +
+                $"no element matching '{req.ElementIdOrName}' found in any matching window" +
                 (errors.Count > 0 ? ": " + string.Join(" | ", errors) : ""));
 
         Console.WriteLine($"captured element in {captured} of {targets.Count} matching window(s) -> {Path.GetFullPath(outDir)}");

@@ -6,29 +6,25 @@ namespace ScreenOx.Commands;
 
 public static class TreeCommand
 {
-    public static int Run(string[] args)
+    public static int Run(TreeRequest req)
     {
-        var opts = Options.Parse(args);
-        var query = opts.RequiredPositional(0, "window query (handle, pid, or fuzzy title/process match)");
-        var matches = WindowFinder.FindAll(query);
-
-        for (var i = 0; i < matches.Count; i++)
+        for (var i = 0; i < req.Targets.Count; i++)
         {
-            var info = matches[i];
+            var info = req.Targets[i];
             using var session = new UiaSession();
             var root = session.FromHandle(info.Handle);
-            var nodes = UiaTree.Walk(root, opts.GetInt("max-depth"));
+            var nodes = UiaTree.Walk(root, req.MaxDepth);
 
-            if (matches.Count > 1)
+            if (req.Targets.Count > 1)
                 Console.WriteLine($"== {info.Title} ({info.HandleHex}, pid {info.ProcessId}) ==");
             var text = UiaTree.Format(nodes);
             Console.Write(text);
             Console.WriteLine($"-- {nodes.Count} elements in '{info.Title}' ({info.HandleHex})");
 
-            if (opts.Get("out") is { } outDir)
+            if (req.OutDir is { } outDir)
             {
                 Directory.CreateDirectory(outDir);
-                var name = matches.Count == 1 ? "tree.txt" : $"tree-{i + 1}-{Naming.Sanitize(info.Title)}.txt";
+                var name = req.Targets.Count == 1 ? "tree.txt" : $"tree-{i + 1}-{Naming.Sanitize(info.Title)}.txt";
                 var path = Path.Combine(outDir, name);
                 File.WriteAllText(path, text);
                 Console.WriteLine($"tree written to {Path.GetFullPath(path)}");

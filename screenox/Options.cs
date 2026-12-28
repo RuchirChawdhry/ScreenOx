@@ -61,14 +61,6 @@ public sealed class Options
             throw new ArgumentException($"missing {description}");
         return Positional[index];
     }
-
-    /// <summary>Resolves the output directory: --out value, or .artifacts/&lt;name&gt;-&lt;timestamp&gt; under the cwd.</summary>
-    public string OutDir(string defaultName)
-    {
-        var dir = Get("out") ?? Path.Combine(".artifacts", $"{defaultName}-{DateTime.Now:yyyyMMdd-HHmmss}");
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
 }
 
 public static class Usage

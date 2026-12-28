@@ -21,23 +21,17 @@ public static class DemoCalcCommand
 {
     private const string CalcAumid = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
 
-    public static int Run(string[] args)
+    public static int Run(DemoCalcRequest req)
     {
-        var opts = Options.Parse(args);
-        var target = opts.Positional.Count > 0 ? opts.Positional[0] : "calc";
-        if (!target.Equals("calc", StringComparison.OrdinalIgnoreCase)
-            && !target.Equals("calculator", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException($"demo target '{target}' is not supported yet (try: calc)");
-
         var info = FindOrLaunchCalc();
-        var outDir = opts.OutDir("calc-demo");
+        var outDir = CaptureTargets.OutDir("calc-demo", req.OutDir, new[] { info });
         Console.WriteLine($"target: '{info.Title}' ({info.HandleHex}, pid {info.ProcessId})");
 
         // 1. Whole window + every UIA element + tree (navigation pane in its current state).
-        var result = ElementCapture.CaptureAll(info, outDir, opts.Get("format"));
+        var result = ElementCapture.CaptureAll(info, outDir, req.Format);
         var manifest = result.Manifest;
         manifest.TargetKind = "demo-calc";
-        var sink = new CaptureSink(outDir, opts.Get("format"));
+        var sink = new CaptureSink(outDir, req.Format);
         manifest.Format = sink.Format;
         Console.WriteLine($"captured whole window and {result.Captured}/{result.Total} elements (mode: wgc)");
 
@@ -90,7 +84,7 @@ public static class DemoCalcCommand
             {
                 Console.WriteLine("sidebar: no navigation toggle found; skipping sidebar captures");
             }
-            else if (!opts.Has("open-pane"))
+            else if (!req.OpenPane)
             {
                 Console.WriteLine("sidebar: pane is collapsed; skipping sidebar captures.");
                 Console.WriteLine("sidebar: open the pane manually and re-run, or pass --open-pane");

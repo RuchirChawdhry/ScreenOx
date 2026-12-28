@@ -5,10 +5,9 @@ namespace ScreenOx.Commands;
 
 public static class ListCommands
 {
-    public static int Windows(string[] args)
+    public static int Windows(bool includeAll)
     {
-        var opts = Options.Parse(args);
-        var windows = WindowFinder.Enumerate(includeHidden: opts.Has("all"));
+        var windows = WindowFinder.Enumerate(includeHidden: includeAll);
         foreach (var w in windows.OrderByDescending(w => (long)w.Bounds.Width * w.Bounds.Height))
         {
             Console.WriteLine(
@@ -19,7 +18,7 @@ public static class ListCommands
         return 0;
     }
 
-    public static int Screens(string[] args)
+    public static int Screens()
     {
         var monitors = ScreenCapture.GetMonitors();
         foreach (var m in monitors)

@@ -55,36 +55,4 @@ public class OptionsTests
         var opts = Options.Parse(Array.Empty<string>());
         Assert.Throws<ArgumentException>(() => opts.RequiredPositional(0, "query"));
     }
-
-    [Fact]
-    public void OutDir_ExplicitOut_ReturnsIt()
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "screenox-tests-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            var opts = Options.Parse(new[] { "--out", dir });
-            Assert.Equal(dir, opts.OutDir("ignored"));
-            Assert.True(Directory.Exists(dir));
-        }
-        finally
-        {
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void OutDir_Default_UnderArtifacts()
-    {
-        var opts = Options.Parse(Array.Empty<string>());
-        var dir = opts.OutDir("test");
-        try
-        {
-            Assert.StartsWith(".artifacts", dir);
-            Assert.Contains("test-", dir);
-        }
-        finally
-        {
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
-        }
-    }
 }
