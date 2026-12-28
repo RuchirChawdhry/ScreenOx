@@ -1,17 +1,34 @@
-# NuGet release pipeline for the ScreenOx .NET tool package.
+# NuGet release pipeline for the ScreenOx RID-specific .NET tool packages.
 #
-# - workflow_dispatch: validation only (build, test, pack, install smoke, artifact).
-#   Never publishes, even when dispatched on a tag.
+# Produces two packages from one version (win-x64 only, framework-dependent):
+#   - ScreenOx.win-x64.<version>.nupkg  framework-dependent win-x64 payload
+#     (tools/net10.0/win-x64/, DotnetToolRidPackage). Requires the .NET 10
+#     Windows Desktop Runtime; no self-contained runtime is bundled.
+#   - ScreenOx.<version>.nupkg          pointer package (DotnetTool) whose
+#     DotnetToolSettings.xml (Version=2) lists ScreenOx.win-x64 so the .NET
+#     CLI selects it at install time on Windows x64. There is no 'any'
+#     fallback: non-win-x64 platforms have no installable package.
+#
+# - workflow_dispatch: validation only (build, test, pack, install smoke,
+#   artifact). Never publishes, even when dispatched on a tag.
 # - push of a strict vSemVer tag (vMAJOR.MINOR.PATCH[-prerelease]; no +build
 #   metadata, no leading-zero numeric prerelease identifiers): same validation,
 #   then publish to NuGet.org from the `nuget` environment using OIDC trusted
 #   publishing (NuGet/login@v1 + vars.NUGET_USER, short-lived --api-key, no PAT).
-#   The tag version must match packaging/screenox.Packaging.csproj <Version> and
-#   the MCP ServerVersion constant in screenox/Mcp/McpServer.cs.
+#   The RID-specific package is pushed FIRST, the pointer package LAST, so the
+#   pointer never references a missing sub-package. The same tag also creates
+#   a GitHub release with both nupkgs and SHA256 checksums.
+#   The tag version must match packaging/screenox.Packaging.csproj <Version>
+#   and the MCP ServerVersion constant in screenox/Mcp/McpServer.cs.
 #
 # CI runs no interactive screenshot capture: the pack/install smoke is limited to
 # CLI --help and MCP initialize + tools/list (scripts/mcp-stdio-smoke.py). Real
 # capture validation happens locally via `task smoke-install` before tagging.
+#
+# NuGet.org trusted publisher note: the publisher scope must cover exactly
+# ScreenOx and ScreenOx.win-x64. The current trusted publisher only covers
+# ScreenOx; the ScreenOx.win-x64 scope must be approved on nuget.org before
+# the first RID-specific release.
 name: nuget-release
 
 on:
@@ -87,29 +104,72 @@ jobs:
           dotnet build screenox.Tests/screenox.Tests.csproj -c Release --nologo
           dotnet test screenox.Tests/screenox.Tests.csproj -c Release --no-build --nologo
 
-      - name: Publish and pack
+      - name: Publish for win-x64 (framework-dependent), then pack RID-specific packages
         shell: bash
         run: |
-          dotnet publish screenox/screenox.csproj -c Release -o "$GITHUB_WORKSPACE/.artifacts/publish/net10.0" --nologo --self-contained false
+          dotnet publish screenox/screenox.csproj -c Release -r win-x64 -o "$GITHUB_WORKSPACE/.artifacts/publish/win-x64" --nologo --self-contained false
           dotnet pack packaging/screenox.Packaging.csproj -c Release -o "$GITHUB_WORKSPACE/.artifacts/nuget" --nologo -p:Version=${{ steps.version.outputs.version }}
 
-      - name: Verify packed nuspec version and layout
+      - name: Verify packed nuspec versions and layouts
         shell: bash
         run: |
-          python -c "import glob,zipfile; v='${{ steps.version.outputs.version }}'; p=glob.glob('.artifacts/nuget/ScreenOx.*.nupkg'); assert len(p)==1, p; z=zipfile.ZipFile(p[0]); n=z.read('ScreenOx.nuspec').decode(); assert '<version>'+v+'</version>' in n; names=z.namelist(); assert 'tools/net10.0/any/screenox.dll' in names; assert 'tools/net10.0/any/DotnetToolSettings.xml' in names; assert not any(x.endswith('.exe') or x.endswith('.pdb') or 'Windows.SDK.NET' in x for x in names); print('nuspec version', v, 'OK,', len(names), 'entries')"
+          python - <<'PY'
+          import glob, zipfile
+          v = '${{ steps.version.outputs.version }}'
+          pkgs = sorted(glob.glob('.artifacts/nuget/ScreenOx*.nupkg'))
+          assert len(pkgs) == 2, f'expected 2 packages, got {pkgs}'
+          for p in pkgs:
+              z = zipfile.ZipFile(p)
+              nuspec_name = [n for n in z.namelist() if n.endswith('.nuspec')][0]
+              n = z.read(nuspec_name).decode()
+              assert f'<version>{v}</version>' in n, f'{p}: version mismatch'
+              names = z.namelist()
+              assert not any(x.endswith('.exe') or x.endswith('.pdb') or 'Windows.SDK.NET' in x for x in names), f'{p}: exe/pdb/Windows.SDK leaked'
+              print(f'{p}: {len(names)} entries OK')
+          # Pointer package checks
+          ptr = [p for p in pkgs if p.endswith(f'ScreenOx.{v}.nupkg')][0]
+          z = zipfile.ZipFile(ptr)
+          settings = z.read('tools/any/any/DotnetToolSettings.xml').decode()
+          assert 'Version="2"' in settings, 'pointer settings must be DotNetCliTool Version=2'
+          assert 'RuntimeIdentifierPackage' in settings and 'win-x64' in settings, 'pointer settings missing RID package'
+          assert 'ScreenOx.win-x64' in settings, 'pointer settings missing ScreenOx.win-x64'
+          assert 'ScreenOx.any' not in settings, 'pointer settings must not reference ScreenOx.any'
+          # RID package layout checks
+          wx = [p for p in pkgs if 'win-x64' in p][0]
+          wx_names = zipfile.ZipFile(wx).namelist()
+          assert 'tools/net10.0/win-x64/screenox.dll' in wx_names, 'win-x64 payload must be at tools/net10.0/win-x64/ (framework-dependent)'
+          assert 'tools/any/win-x64/screenox.dll' not in wx_names, 'win-x64 payload must NOT be at tools/any/ (self-contained)'
+          print('All package layouts verified')
+          PY
 
-      - name: Install smoke (CLI help + MCP initialize/tools/list)
+      - name: Install smoke (verify RID selection + CLI help + MCP initialize/tools/list)
         shell: bash
         run: |
           dotnet tool install ScreenOx --version ${{ steps.version.outputs.version }} --add-source "$GITHUB_WORKSPACE/.artifacts/nuget" --tool-path "$GITHUB_WORKSPACE/.artifacts/tool-install"
+          # Verify the win-x64 RID-specific package was selected on this Windows x64 runner
+          if [ ! -d ".artifacts/tool-install/.store/screenox/${{ steps.version.outputs.version }}/screenox.win-x64" ]; then
+            echo "::error::win-x64 RID-specific package was not selected during install"
+            exit 1
+          fi
+          # Verify the RID target is net10.0/win-x64 (framework-dependent, not any/)
+          python -c "import json; d=json.load(open('.artifacts/tool-install/.store/screenox/${{ steps.version.outputs.version }}/project.assets.ridpackage.json')); assert 'net10.0/win-x64' in d['targets'], f'expected net10.0/win-x64 target, got {list(d[\"targets\"].keys())}'; assert 'screenox.win-x64/0.5.0' in d['targets']['net10.0/win-x64'], 'win-x64 package not in RID target'"
           .artifacts/tool-install/screenox --help
           python scripts/mcp-stdio-smoke.py .artifacts/tool-install/screenox.exe
 
-      - name: Upload package artifact
+      - name: Compute SHA256 checksums
+        shell: bash
+        run: |
+          cd .artifacts/nuget
+          sha256sum *.nupkg > checksums.sha256
+          cat checksums.sha256
+
+      - name: Upload package artifacts
         uses: actions/upload-artifact@v4
         with:
           name: screenox-nupkg-${{ steps.version.outputs.version }}
-          path: .artifacts/nuget/*.nupkg
+          path: |
+            .artifacts/nuget/*.nupkg
+            .artifacts/nuget/checksums.sha256
           if-no-files-found: error
 
   publish:
@@ -118,7 +178,7 @@ jobs:
     runs-on: windows-latest
     environment: nuget
     permissions:
-      contents: read
+      contents: write
       id-token: write
     steps:
       - uses: actions/setup-dotnet@v4
@@ -131,14 +191,43 @@ jobs:
         with:
           user: ${{ vars.NUGET_USER }}
 
-      - name: Download package artifact
+      - name: Download package artifacts
         uses: actions/download-artifact@v4
         with:
           name: screenox-nupkg-${{ needs.validate.outputs.version }}
           path: .artifacts/nuget
 
-      - name: Push to NuGet.org
+      - name: Push RID-specific package to NuGet.org (FIRST)
         shell: bash
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push "$GITHUB_WORKSPACE"/.artifacts/nuget/ScreenOx.*.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
+        run: |
+          set -euo pipefail
+          v="${{ needs.validate.outputs.version }}"
+          # Push the RID-specific payload package first so the pointer never
+          # references a missing sub-package.
+          dotnet nuget push "$GITHUB_WORKSPACE/.artifacts/nuget/ScreenOx.win-x64.$v.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
+
+      - name: Push pointer package to NuGet.org (LAST)
+        shell: bash
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          set -euo pipefail
+          v="${{ needs.validate.outputs.version }}"
+          dotnet nuget push "$GITHUB_WORKSPACE/.artifacts/nuget/ScreenOx.$v.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
+
+      - name: Create GitHub release with nupkgs and checksums
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v="${{ needs.validate.outputs.version }}"
+          tag="v$v"
+          gh release create "$tag" \
+            --title "ScreenOx $v" \
+            --notes "ScreenOx $v — RID-specific .NET tool package (win-x64 framework-dependent payload + pointer). Requires .NET 10 Windows Desktop Runtime." \
+            "$GITHUB_WORKSPACE/.artifacts/nuget/ScreenOx.win-x64.$v.nupkg" \
+            "$GITHUB_WORKSPACE/.artifacts/nuget/ScreenOx.$v.nupkg" \
+            "$GITHUB_WORKSPACE/.artifacts/nuget/checksums.sha256"

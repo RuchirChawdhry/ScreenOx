@@ -23,7 +23,7 @@ namespace ScreenOx.Mcp;
 /// </summary>
 public static class McpServer
 {
-    private const string ServerVersion = "0.4.0";
+    private const string ServerVersion = "0.5.0";
 
     public static int Run()
     {

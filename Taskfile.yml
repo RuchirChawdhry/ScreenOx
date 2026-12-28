@@ -7,6 +7,8 @@ version: '3'
 #   task run -- <args>         run the CLI, e.g. task run -- capture window Calculator
 #   task demo                  benchmark capture of Calculator into .artifacts
 #   task smoke                 quick passive smoke check (screens, windows, taskbar)
+#   task pack                  publish for win-x64 (framework-dependent) and pack RID-specific NuGet packages
+#   task smoke-install         install from local feed, verify RID selection, smoke-test CLI + MCP
 #   task verify                build + test + smoke
 #   task clean                 remove build outputs and .artifacts
 
@@ -54,21 +56,23 @@ tasks:
       - dotnet run --project screenox --no-build -- capture taskbar --parts
 
   pack:
-    desc: Publish framework-dependent and pack the lean NuGet tool package (ScreenOx 0.4.0) into .artifacts/nuget
+    desc: "Publish for win-x64 (framework-dependent) and pack RID-specific NuGet packages (ScreenOx 0.5.0: ScreenOx.win-x64 + ScreenOx pointer) into .artifacts/nuget"
     deps: [build]
     cmds:
       - powershell -NoProfile -Command "if (Test-Path .artifacts/publish) { Remove-Item -Recurse -Force .artifacts/publish }"
-      - dotnet publish screenox/screenox.csproj -c Release -o .artifacts/publish/net10.0 --nologo --self-contained false
+      - dotnet publish screenox/screenox.csproj -c Release -r win-x64 -o .artifacts/publish/win-x64 --nologo --self-contained false
       - dotnet pack packaging/screenox.Packaging.csproj -c Release -o .artifacts/nuget --nologo
 
   smoke-install:
-    desc: Isolated tool install smoke - install ScreenOx from the local .artifacts/nuget feed into .artifacts/tool-install (--tool-path only) and run the installed shim
+    desc: Isolated tool install smoke - install ScreenOx from the local .artifacts/nuget feed into .artifacts/tool-install (--tool-path only), verify the win-x64 framework-dependent RID payload was selected, then run CLI help and MCP smoke
     deps: [pack]
     cmds:
       - powershell -NoProfile -Command "if (Test-Path .artifacts/tool-install) { Remove-Item -Recurse -Force .artifacts/tool-install }"
-      - dotnet tool install ScreenOx --version 0.4.0 --add-source .artifacts/nuget --tool-path .artifacts/tool-install
-      - .artifacts/tool-install/screenox list screens
-      - .artifacts/tool-install/screenox capture taskbar --parts
+      - dotnet tool install ScreenOx --version 0.5.0 --add-source .artifacts/nuget --tool-path .artifacts/tool-install
+      - powershell -NoProfile -Command "if (-not (Test-Path .artifacts/tool-install/.store/screenox/0.5.0/screenox.win-x64)) { throw 'win-x64 RID-specific package was not selected during install' }"
+      - grep -q 'net10.0/win-x64' .artifacts/tool-install/.store/screenox/0.5.0/project.assets.ridpackage.json
+      - .artifacts/tool-install/screenox --help
+      - python scripts/mcp-stdio-smoke.py .artifacts/tool-install/screenox.exe
 
   verify:
     desc: Build, test, and smoke check

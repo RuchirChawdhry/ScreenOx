@@ -1,32 +1,48 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Dedicated net10.0 packaging project for the lean ScreenOx .NET tool package.
+    RID-specific .NET 10 tool packaging for ScreenOx 0.5.0 (win-x64 only,
+    framework-dependent).
 
-    Packs the framework-dependent publish output of ../screenox (net10.0-windows)
-    into tools/net10.0/any/ together with DotnetToolSettings.xml
-    (Name=screenox, EntryPoint=screenox.dll, Runner=dotnet).
+    Uses the .NET 10 ToolPackageRuntimeIdentifiers feature to produce two
+    packages from pre-published screenox output:
 
-    - Exe host and PDB files are excluded; no duplicate publish paths (default
-      None items are disabled so every file is packed exactly once).
-    - The Windows SDK projection DLL (Microsoft.Windows.SDK.NET.dll) is excluded;
-      retargeting the app to net10.0-windows already removes it from publish.
-    - All runtime dependency DLLs are bundled in tools/, so the nuspec carries no
-      package dependencies and install needs no restore from a remote feed.
+    - ScreenOx.win-x64.<version>.nupkg  framework-dependent win-x64 payload
+      (tools/net10.0/win-x64/, DotnetToolRidPackage). Requires the .NET 10
+      Windows Desktop Runtime; no self-contained runtime is bundled.
+    - ScreenOx.<version>.nupkg          pointer package (DotnetTool) whose
+      DotnetToolSettings.xml (Version=2) lists ScreenOx.win-x64 so the .NET
+      CLI selects it at install time on Windows x64. There is no 'any'
+      fallback: non-win-x64 platforms have no installable package.
 
-    ScreenOxPublishDir defaults to the repo-root .artifacts/publish/net10.0 folder the
-    Taskfile 'pack' task publishes to; override with an absolute -p:ScreenOxPublishDir
-    when packing from elsewhere. Override PackageId/Version for probes.
+    The Taskfile 'pack' task pre-publishes screenox for win-x64
+    (framework-dependent, self-contained false) into .artifacts/publish/win-x64/;
+    this project packs from that directory via PublishDir. IsPublishable=false
+    prevents the SDK from re-publishing.
+
+    The TFM stays net10.0 (platform-agnostic) because PackAsTool rejects
+    platform-specific TFMs like net10.0-windows. The payload is the Windows
+    Desktop Runtime build; the RID-specific package selection handles platform.
+
+    Exe host, PDB files and the Windows SDK projection DLL are excluded from
+    the packed payload. License, notices, readme and icon are packed at the
+    package root. Override PackageId/Version for probes.
   -->
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>screenox</ToolCommandName>
+    <ToolPackageRuntimeIdentifiers>win-x64</ToolPackageRuntimeIdentifiers>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <AssemblyName>screenox</AssemblyName>
+    <IsPublishable>false</IsPublishable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <EnableDefaultNoneItems>false</EnableDefaultNoneItems>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <PackageId>ScreenOx</PackageId>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
     <Authors>Ruchir Chawdhry</Authors>
     <Description>Windows screenshot CLI and MCP server for passive window, desktop, taskbar and UI Automation element capture. Requires .NET 10 Windows Desktop Runtime.</Description>
     <PackageTags>screenshot;cli;mcp;windows;ui-automation;wgc</PackageTags>
@@ -35,20 +51,36 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/RuchirChawdhry/ScreenOx</RepositoryUrl>
     <PackageProjectUrl>https://github.com/RuchirChawdhry/ScreenOx</PackageProjectUrl>
-    <PackageType>DotnetTool</PackageType>
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
-    <!-- Default publish folder: repo-root .artifacts/publish/net10.0 (the Taskfile
-         'pack' task publishes there). Override with an absolute -p:ScreenOxPublishDir. -->
-    <ScreenOxPublishDir Condition="'$(ScreenOxPublishDir)' == ''">$(MSBuildThisFileDirectory)..\.artifacts\publish\net10.0\</ScreenOxPublishDir>
+
+    <!-- Framework-dependent: the win-x64 RID payload requires the .NET 10
+         Windows Desktop Runtime. The SDK does not override SelfContained for
+         RID-specific builds, so we set it explicitly to false. This also
+         keeps the package path at tools/net10.0/win-x64/ (not tools/any/). -->
+    <SelfContained>false</SelfContained>
+
+    <!-- Point the SDK's PackTool at the pre-published win-x64 output.
+         The outer (pointer) build does not include implementation files. -->
+    <PublishDir Condition="'$(RuntimeIdentifier)' == 'win-x64'">$(MSBuildThisFileDirectory)..\.artifacts\publish\win-x64\</PublishDir>
+    <PublishDir Condition="'$(RuntimeIdentifier)' == ''">$(MSBuildThisFileDirectory)..\.artifacts\publish\win-x64\</PublishDir>
   </PropertyGroup>
 
+  <!--
+    Exclude the exe host (carries the DPI-aware app.manifest; the dotnet shim
+    hosts screenox.dll instead), PDB files and the Windows SDK projection DLL
+    from the packed payload. The SDK's PackTool globs $(PublishDir)/**/*; we
+    remove unwanted files from TfmSpecificPackageFile after it runs.
+  -->
+  <Target Name="ExcludeUnwantedToolFiles" AfterTargets="PackTool">
+    <ItemGroup>
+      <TfmSpecificPackageFile Remove="$(PublishDir)**\*.exe" />
+      <TfmSpecificPackageFile Remove="$(PublishDir)**\*.pdb" />
+      <TfmSpecificPackageFile Remove="$(PublishDir)Microsoft.Windows.SDK.NET.dll" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
-    <None Include="DotnetToolSettings.xml" Pack="true" PackagePath="tools/net10.0/any/DotnetToolSettings.xml" />
-    <None Include="$(ScreenOxPublishDir)**/*"
-          Exclude="$(ScreenOxPublishDir)**\*.exe;$(ScreenOxPublishDir)**\*.pdb;$(ScreenOxPublishDir)Microsoft.Windows.SDK.NET.dll"
-          Pack="true"
-          PackagePath="tools/net10.0/any/%(RecursiveDir)%(Filename)%(Extension)" />
     <!-- License, notices and readme at the package root. -->
     <None Include="..\LICENSE" Pack="true" PackagePath="\" />
     <None Include="..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="THIRD-PARTY-NOTICES.md" />
