@@ -40,12 +40,17 @@ export function Finder({ index }) {
     document.addEventListener("keydown", handle);
     return () => document.removeEventListener("keydown", handle);
   }, []);
-  const matches = index.filter((p) =>
-    [p.name, p.title, p.body]
-      .join(" ")
-      .toLowerCase()
-      .includes(q.toLowerCase().trim()),
-  );
+  const query = q.trim().toLowerCase();
+  function rank(page) {
+    const name = page.name.toLowerCase();
+    if (!query || name === query) return 0;
+    if (name.includes(query)) return 1;
+    if (page.title.toLowerCase().includes(query)) return 2;
+    return page.body.toLowerCase().includes(query) ? 3 : 4;
+  }
+  const matches = index
+    .filter((p) => rank(p) < 4)
+    .sort((a, b) => rank(a) - rank(b));
   return (
     <>
       <button className="finder" onClick={() => ref.current.showModal()}>
