@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,7 +24,9 @@ namespace ScreenOx.Mcp;
 /// </summary>
 public static class McpServer
 {
-    private const string ServerVersion = "0.5.0";
+    private static readonly string ServerVersion = typeof(McpServer).Assembly
+        .GetCustomAttributes<AssemblyMetadataAttribute>()
+        .Single(a => a.Key == "ScreenOxVersion").Value!;
 
     public static int Run()
     {

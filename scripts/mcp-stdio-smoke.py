@@ -64,6 +64,8 @@ def main() -> int:
     init = recv()
     server = init["result"]["serverInfo"]
     print(f"initialize: {server['name']} {server['version']}")
+    if len(sys.argv) > 2 and server["version"] != sys.argv[2]:
+        raise AssertionError(f"Expected MCP version {sys.argv[2]}, got {server['version']}")
 
     send({"jsonrpc": "2.0", "method": "notifications/initialized"})
     send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})

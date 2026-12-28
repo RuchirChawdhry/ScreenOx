@@ -42,7 +42,6 @@
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <PackageId>ScreenOx</PackageId>
-    <Version>0.5.0</Version>
     <Authors>Ruchir Chawdhry</Authors>
     <Description>Windows screenshot CLI and MCP server for passive window, desktop, taskbar and UI Automation element capture. Requires .NET 10 Windows Desktop Runtime.</Description>
     <PackageTags>screenshot;cli;mcp;windows;ui-automation;wgc</PackageTags>

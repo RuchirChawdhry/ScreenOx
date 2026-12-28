@@ -23,7 +23,7 @@ ScreenOx is a Windows screenshot CLI and MCP server that can save those buttons 
 
 ## Install
 
-On Windows, install the [.NET 10 SDK and Windows Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). For window, control and taskbar captures you’ll need Windows 11 or Windows 10 with [the window capture API introduced in 1903](https://learn.microsoft.com/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow). That’s the API minimum. See [.NET’s supported Windows versions](https://learn.microsoft.com/dotnet/core/install/windows) for runtime support.
+On Windows x64, install the [.NET 10 SDK and Windows Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). For window, control and taskbar captures you’ll need Windows 11 or Windows 10 with [the window capture API introduced in 1903](https://learn.microsoft.com/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow). That’s the API minimum. See [.NET’s supported Windows versions](https://learn.microsoft.com/dotnet/core/install/windows) for runtime support.
 
 ```powershell
 dotnet tool install --global ScreenOx

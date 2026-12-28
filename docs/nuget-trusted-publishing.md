@@ -21,17 +21,16 @@ cover **new versions and updates of `ScreenOx` and `ScreenOx.win-x64`** (and
 initial creation of each package on first publish). There is no `ScreenOx.any`
 package.
 
-> **Action required before the first RID-specific release:** the current
-> trusted publisher only covers `ScreenOx`. The `ScreenOx.win-x64` scope must
-> be approved on nuget.org before tagging `v0.5.0`.
+The existing trusted publisher covers both exact package IDs. No wildcard or
+long-lived API key is necessary.
 
 ## Release flow
 
 1. Push a strict vSemVer tag, e.g. `v0.5.0` or `v0.5.0-beta.1`
    (`vMAJOR.MINOR.PATCH[-prerelease]`). `+build` metadata and leading-zero numeric
    prerelease identifiers are rejected (NuGet normalization collision). The tag
-   version must match `packaging/screenox.Packaging.csproj` `<Version>` and the MCP
-   `ServerVersion` constant in `screenox/Mcp/McpServer.cs` - bump both before tagging.
+   version must match `Directory.Build.props` `<Version>` - bump it before tagging.
+   The executable, MCP server and packages derive their version from that one property.
    Anything else fails validation.
 2. The `validate` job (windows-latest, .NET 10) derives the package version from
    the tag, restores, builds, runs the test suite, publishes for `win-x64`
@@ -45,11 +44,11 @@ package.
 3. Both `.nupkg` files and a `checksums.sha256` are uploaded as a workflow
    artifact.
 4. Only for version tags, the `publish` job runs in the `nuget` environment with
-   `contents: write` and `id-token: write`, exchanges GitHub's OIDC token via
+   `contents: read` and `id-token: write`, exchanges GitHub's OIDC token via
    `NuGet/login@v1` using `vars.NUGET_USER`, downloads the artifact, and pushes
    to nuget.org in order: `ScreenOx.win-x64` FIRST, then the `ScreenOx` pointer
-   package LAST, so the pointer never references a missing sub-package. The same
-   tag also creates a GitHub release with both nupkgs and the checksum file.
+   package LAST. The dependent `github-release` job grants `contents: write` only
+   to create a GitHub release with both nupkgs and the checksum file.
 
 `workflow_dispatch` runs validation only and never publishes.
 

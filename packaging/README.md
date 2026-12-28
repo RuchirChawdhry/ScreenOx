@@ -4,7 +4,7 @@ Capture an entire Windows app or save each accessible control as its own image. 
 
 ## Try it with Calculator
 
-Install the [.NET 10 SDK and Windows Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows. The window capture API requires Windows 10 version 1903 or later, including Windows 11.
+Install the [.NET 10 SDK and Windows Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows x64. The window capture API requires Windows 10 version 1903 or later, including Windows 11.
 
 ```powershell
 dotnet tool install --global ScreenOx

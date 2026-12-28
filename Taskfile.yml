@@ -56,7 +56,7 @@ tasks:
       - dotnet run --project screenox --no-build -- capture taskbar --parts
 
   pack:
-    desc: "Publish for win-x64 (framework-dependent) and pack RID-specific NuGet packages (ScreenOx 0.5.0: ScreenOx.win-x64 + ScreenOx pointer) into .artifacts/nuget"
+    desc: "Publish for win-x64 (framework-dependent) and pack RID-specific NuGet packages (ScreenOx.win-x64 + ScreenOx pointer) into .artifacts/nuget"
     deps: [build]
     cmds:
       - powershell -NoProfile -Command "if (Test-Path .artifacts/publish) { Remove-Item -Recurse -Force .artifacts/publish }"
@@ -66,13 +66,18 @@ tasks:
   smoke-install:
     desc: Isolated tool install smoke - install ScreenOx from the local .artifacts/nuget feed into .artifacts/tool-install (--tool-path only), verify the win-x64 framework-dependent RID payload was selected, then run CLI help and MCP smoke
     deps: [pack]
+    vars:
+      PACKAGE_VERSION:
+        sh: dotnet msbuild packaging/screenox.Packaging.csproj -nologo -getProperty:Version
     cmds:
       - powershell -NoProfile -Command "if (Test-Path .artifacts/tool-install) { Remove-Item -Recurse -Force .artifacts/tool-install }"
-      - dotnet tool install ScreenOx --version 0.5.0 --add-source .artifacts/nuget --tool-path .artifacts/tool-install
-      - powershell -NoProfile -Command "if (-not (Test-Path .artifacts/tool-install/.store/screenox/0.5.0/screenox.win-x64)) { throw 'win-x64 RID-specific package was not selected during install' }"
-      - grep -q 'net10.0/win-x64' .artifacts/tool-install/.store/screenox/0.5.0/project.assets.ridpackage.json
+      - >-
+        python -c "from pathlib import Path; Path('.artifacts/local-only.config').write_text('<configuration><packageSources><clear/><add key=\"local\" value=\"nuget\"/></packageSources></configuration>', encoding='utf-8')"
+      - dotnet tool install ScreenOx --version {{.PACKAGE_VERSION}} --configfile .artifacts/local-only.config --no-cache --tool-path .artifacts/tool-install
+      - powershell -NoProfile -Command "if (-not (Test-Path .artifacts/tool-install/.store/screenox/{{.PACKAGE_VERSION}}/screenox.win-x64)) { throw 'win-x64 RID-specific package was not selected during install' }"
+      - grep -q 'net10.0/win-x64' .artifacts/tool-install/.store/screenox/{{.PACKAGE_VERSION}}/project.assets.ridpackage.json
       - .artifacts/tool-install/screenox --help
-      - python scripts/mcp-stdio-smoke.py .artifacts/tool-install/screenox.exe
+      - python scripts/mcp-stdio-smoke.py .artifacts/tool-install/screenox.exe {{.PACKAGE_VERSION}}
 
   verify:
     desc: Build, test, and smoke check
