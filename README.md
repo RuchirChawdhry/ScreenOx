@@ -46,14 +46,21 @@ screenox demo calc [--open-pane]              Benchmark: capture Calculator comp
 
 ## Capture model
 
-- **Window, element, and taskbar captures use Windows Graphics Capture** (via the
-  [WgcSharp](https://github.com/Giltanas/WgcSharp) package, WGC primary with DXGI fallback).
+- **Window, element, and taskbar captures use Windows Graphics Capture** (vendored WGC
+  backend in `Capture/WgcWindowCapture.cs`, derived from
+  [WgcSharp](https://github.com/Giltanas/WgcSharp) 1.1.1, MIT - see THIRD-PARTY-NOTICES.md).
   They read the window's composited surface, so they are correct **even when the window is
   occluded** - no focus steal, no window-state changes. Element and taskbar-part captures
-  are cropped from a single WGC frame of the parent window.
-- If WGC fails, screen pixels are used with a warning (occluded areas then show other windows).
-- **Desktop captures read screen pixels** - a monitor has no window handle, and WgcSharp
-  captures windows only.
+  are cropped from a single WGC frame of the parent window. The backend accepts the first
+  frame that contains any opaque pixel (bounded by a 2s deadline and 5 distinct frames) and
+  rejects fully transparent frames; the stock WgcSharp loop discarded the first frame and
+  accepted the second unvalidated, which timed out or returned empty frames for static
+  surfaces like the taskbar.
+- If WGC produces no valid frame, screen pixels are used with a warning and the manifest
+  records `mode: "screen"` (occluded areas then show other windows). Window capture never
+  silently substitutes screen pixels for the window surface.
+- **Desktop captures read screen pixels** - a monitor has no window handle, and window
+  capture here is WGC-only.
 - **Minimized windows cannot be captured** - restore them manually first.
 - Capture is always passive. The only opt-in side effect is `demo calc --open-pane`, which
   toggles Calculator's sidebar via UIA invoke (this may activate the app) and restores it
@@ -80,7 +87,7 @@ pixels came from the window surface or the screen.
 ```
 screenox/            the CLI
   Native/            Win32/DWM interop, window enumeration, occlusion estimate
-  Capture/           WGC window frames (WgcSharp), screen capture, cropping
+  Capture/           WGC window frames (vendored backend), screen capture, cropping
   Automation/        UIA tree walking (FlaUI)
   Commands/          list / capture / tree / demo commands
   Output/            manifest + file naming
@@ -90,4 +97,5 @@ Taskfile.yml         build / test / run / demo / smoke / verify / clean
 
 ## Docs
 
-- [SCREENSHOT-RESEARCH.md](SCREENSHOT-RESEARCH.md) - survey of Windows capture methods
+- [SCREENSHOT-RESEARCH.md](SCREENSHOT-RESEARCH.md) - survey of Windows capture methods + empirical WGC findings
+- [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) - licenses for vendored code

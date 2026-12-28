@@ -1,6 +1,5 @@
 using System.Drawing;
 using System.Drawing.Imaging;
-using WgcSharp;
 
 namespace ScreenOx.Capture;
 
@@ -91,17 +90,20 @@ public static class ScreenCapture
     }
 
     /// <summary>
-    /// Captures a window's composited surface via Windows Graphics Capture (WgcSharp,
-    /// WGC primary with DXGI fallback). Works even when the window is occluded - no
-    /// focus steal, no window-state changes. Returns null when capture fails, when the
-    /// frame size does not match the window bounds (e.g. minimized windows), or when
-    /// the surface is blank (e.g. UWP apps whose composition surface is discarded
-    /// while fully occluded) - in all cases there is no reliable image to crop from.
+    /// Captures a window's composited surface via Windows Graphics Capture (vendored
+    /// WGC backend, see WgcWindowCapture.cs). Works even when the window is occluded -
+    /// no focus steal, no window-state changes. The backend accepts the first frame
+    /// that contains any opaque pixel, bounded by a deadline and a maximum frame count,
+    /// and rejects fully transparent frames. Returns null when no valid frame arrives
+    /// within the deadline, when the frame size does not match the window bounds
+    /// (e.g. minimized windows), or when the surface is uniform - in all cases there
+    /// is no reliable image to crop from. No DXGI/screen-pixel substitution happens
+    /// here; visible-region fallback is explicit at the call sites.
     /// </summary>
-    public static WindowFrame? CaptureWindowFrame(IntPtr hwnd, int timeoutMs = 3000)
+    public static WindowFrame? CaptureWindowFrame(IntPtr hwnd, int timeoutMs = 2000)
     {
         Bitmap? bmp;
-        try { bmp = WindowCapture.CaptureWindow(hwnd, CaptureStrategy.Auto, timeoutMs); }
+        try { bmp = WgcWindowCapture.Capture(hwnd, timeoutMs); }
         catch { bmp = null; }
         if (bmp is null)
             return null;

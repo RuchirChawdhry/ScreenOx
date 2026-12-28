@@ -282,3 +282,59 @@ The research used queries including:
 - `Windows Gaming screenshot API SaveScreenshot`
 
 No general built-in PowerShell screenshot cmdlet was identified in the Microsoft Learn results; the programmatic .NET, Win32, WGC, CLI, and GDK options above are the documented alternatives found.
+
+---
+
+## Empirical findings: WGC frame acceptance (2026-12-28)
+
+Measured on Windows 11 build 26200, .NET 10.0.15, interactive session 1, single 1920x1080
+monitor, using a byte-level diagnostic harness (raw `LockBits` statistics per frame:
+all-zero / RGB-zero / alpha-zero measured independently).
+
+### Root cause of the "empty PNG with correct dimensions" taskbar symptom
+
+The stock [WgcSharp](https://github.com/Giltanas/WgcSharp) 1.1.1 WGC backend
+(`WgcBackend.Capture`) **unconditionally discards the first captured frame and accepts the
+second frame without any blank validation**. For static composition surfaces such as
+`Shell_TrayWnd`, a second frame only arrives when the surface repaints:
+
+| Stock backend behavior (taskbar, 5s timeout) | Observed | Byte statistics |
+| --- | --- | --- |
+| No second frame within deadline | `null` after ~5.1-5.3s | - |
+| Second frame arrives empty | all-zero bitmap, correct 1920x48 size | 92160/92160 pixels all-zero (RGB=0, A=0) |
+| Second frame arrives with content | valid bitmap after ~3.3-4.9s | fully opaque (alphaMean=255), 3254 distinct colors |
+
+Saving the all-zero bitmap unvalidated produces exactly the reported symptom: an empty
+(fully transparent) PNG with correct dimensions. The alpha/premultiplied hypothesis was
+disproven on this build: valid frames are fully opaque and blank frames are all-zero bytes
+(RGB-nonzero-with-alpha-zero never occurred), so no alpha conversion is needed.
+
+### Fix: fresh-frame loop (vendored in `screenox/Capture/WgcWindowCapture.cs`)
+
+Accept the **first frame that contains any opaque pixel**, bounded by a deadline (2s) and a
+maximum of 5 distinct frames; reject and log fully transparent frames. This matches the
+frame-handling approach of Microsoft's WinApp CLI ("accepts a valid first frame instead of
+assuming the second is valid"). Verified with the identical harness:
+
+| Target | Stock backend | Vendored fresh-frame loop |
+| --- | --- | --- |
+| Taskbar (`Shell_TrayWnd`) | ~30-50% success, 3.3-5.3s per attempt | 6/6 success, frame #1 valid at 22-49ms, ~200ms total |
+| Calculator, fully covered by other windows | intermittent, seconds | 4/4 success, frame #1 valid at 31-52ms, ~200-300ms total |
+| Minimized window | - | clean `null` at the 2s deadline; window stays minimized; foreground unchanged |
+
+Additional acceptance results (screenox end-to-end, vendored backend):
+
+- `capture taskbar --parts`: 3/3 runs `mode: "wgc"`, 30 images each (previously ~50% fell
+  back to `mode: "screen"`).
+- `capture window Calculator` while covered by maximized windows: correct Calculator image,
+  `mode: "wgc"`, foreground HWND unchanged before/after.
+- Minimized window: clean error, no restoration, no artifact. Invalid HWND: clean error.
+- 30 repeated captures in one process: all succeeded, GC heap flat at 1-2MB, working set
+  stabilized after warmup (47 -> 50MB over the last 20 captures) - no unbounded growth.
+- No activation APIs (`SetForegroundWindow`, `ShowWindow`, `SendInput`, ...) anywhere in
+  the capture path; foreground HWND unchanged across all diagnostic trials.
+- Not run: "Calculator in foreground" - the Windows foreground lock prevented test-setup
+  activation while another app held foreground. The WGC path is z-order independent (the
+  covered case passes), so the foreground case is strictly easier.
+
+Evidence images and the diagnostic harness live in `.artifacts/` (gitignored).
