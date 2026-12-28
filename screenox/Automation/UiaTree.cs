@@ -25,7 +25,6 @@ public sealed class UiaSession : IDisposable
 {
     private readonly IUIAutomation _automation;
     private readonly IUIAutomationCacheRequest _cacheRequest;
-    private readonly IUIAutomationCondition _trueCondition;
 
     public UiaSession()
     {
@@ -38,7 +37,6 @@ public sealed class UiaSession : IDisposable
         _cacheRequest.AddProperty(UIA_PropertyIds.UIA_ClassNamePropertyId);
         _cacheRequest.AddProperty(UIA_PropertyIds.UIA_BoundingRectanglePropertyId);
         _cacheRequest.AddProperty(UIA_PropertyIds.UIA_LocalizedControlTypePropertyId);
-        _trueCondition = _automation.CreateTrueCondition();
     }
 
     public IUIAutomationElement FromHandle(IntPtr hwnd)
@@ -51,16 +49,15 @@ public sealed class UiaSession : IDisposable
 
     public IUIAutomation Automation => _automation;
     public IUIAutomationCacheRequest CacheRequest => _cacheRequest;
-    public IUIAutomationCondition TrueCondition => _trueCondition;
 
     public void Dispose()
     {
-        if (_trueCondition != null)
-            System.Runtime.InteropServices.Marshal.ReleaseComObject(_trueCondition);
-        if (_cacheRequest != null)
-            System.Runtime.InteropServices.Marshal.ReleaseComObject(_cacheRequest);
-        if (_automation != null)
-            System.Runtime.InteropServices.Marshal.ReleaseComObject(_automation);
+        // Do not explicitly release _automation or any IUIAutomationElement instances here.
+        // Elements obtained via ElementFromHandleBuildCache/FindAllBuildCache are stored in
+        // UiaNode records and used after the session is disposed (e.g. DemoCalcCommand.TryInvoke
+        // on toggle.Element). Releasing the IUIAutomation object could invalidate those elements.
+        // .NET's RCW finalization releases all COM references when the objects are collected,
+        // which is safe and avoids use-after-release.
     }
 }
 
@@ -68,62 +65,43 @@ public static class UiaTree
 {
     private const int MaxNodes = 10000;
 
-    /// <summary>Maps UIA control type IDs to their enum names (matching FlaUI's ControlType.ToString()).</summary>
-    private static readonly IReadOnlyDictionary<int, string> ControlTypeNames = new Dictionary<int, string>
+    /// <summary>
+    /// Maps UIA control type IDs to their enum names, built by reflecting over the
+    /// UIA_ControlTypeIds constants in the interop assembly (never guessed numeric IDs).
+    /// Names match FlaUI's ControlType.ToString() (e.g. UIA_ButtonControlTypeId -> "Button").
+    /// </summary>
+    private static readonly IReadOnlyDictionary<int, string> ControlTypeNames = BuildControlTypeNames();
+
+    private static IReadOnlyDictionary<int, string> BuildControlTypeNames()
     {
-        [50000] = "Button",
-        [50001] = "Calendar",
-        [50002] = "CheckBox",
-        [50003] = "ComboBox",
-        [50004] = "Edit",
-        [50005] = "Hyperlink",
-        [50006] = "Image",
-        [50007] = "ListItem",
-        [50008] = "List",
-        [50009] = "Menu",
-        [50010] = "MenuBar",
-        [50011] = "MenuItem",
-        [50012] = "ProgressBar",
-        [50013] = "RadioButton",
-        [50014] = "ScrollBar",
-        [50015] = "Slider",
-        [50016] = "Spinner",
-        [50017] = "StatusBar",
-        [50018] = "Tab",
-        [50019] = "ToolBar",
-        [50020] = "ToolTip",
-        [50021] = "Tree",
-        [50022] = "TreeItem",
-        [50023] = "Custom",
-        [50024] = "Group",
-        [50025] = "Thumb",
-        [50026] = "DataGrid",
-        [50027] = "DataItem",
-        [50028] = "Document",
-        [50029] = "SplitButton",
-        [50030] = "Window",
-        [50031] = "Pane",
-        [50032] = "Header",
-        [50033] = "HeaderItem",
-        [50034] = "TabItem",
-        [50035] = "Separator",
-        [50036] = "SemanticZoom",
-        [50037] = "Text",
-        [50038] = "TitleBar",
-        [50039] = "CommandBar",
-        [50040] = "BreadCrumbBar",
-        [50041] = "Adapter",
-        [50042] = "GridItem",
-    };
+        var map = new Dictionary<int, string>();
+        foreach (var field in typeof(UIA_ControlTypeIds).GetFields(
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+        {
+            if (field.FieldType != typeof(int) || !field.Name.EndsWith("ControlTypeId", StringComparison.Ordinal))
+                continue;
+            var name = field.Name
+                .Substring("UIA_".Length, field.Name.Length - "UIA_".Length - "ControlTypeId".Length);
+            map[(int)field.GetValue(null)!] = name;
+        }
+        return map;
+    }
 
     /// <summary>Walks the element and all descendants depth-first, assigning stable ids (e0, e1, ...).</summary>
     public static List<UiaNode> Walk(IUIAutomationElement root, IUIAutomation automation, IUIAutomationCacheRequest cacheRequest, int? maxDepth = null)
     {
         var trueCondition = automation.CreateTrueCondition();
-        var nodes = new List<UiaNode>();
-        var nextId = 0;
-        WalkRecursive(root, trueCondition, cacheRequest, null, 0, nodes, ref nextId, maxDepth);
-        return nodes;
+        try
+        {
+            var nodes = new List<UiaNode>();
+            var nextId = 0;
+            WalkRecursive(root, trueCondition, cacheRequest, null, 0, nodes, ref nextId, maxDepth);
+            return nodes;
+        }
+        finally
+        {
+            System.Runtime.InteropServices.Marshal.ReleaseComObject(trueCondition);
+        }
     }
 
     private static void WalkRecursive(
