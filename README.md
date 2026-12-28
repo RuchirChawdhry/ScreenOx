@@ -46,13 +46,14 @@ screenox demo calc [--open-pane]              Benchmark: capture Calculator comp
 
 ## Capture model
 
-- **Window and element captures use Windows Graphics Capture** (via the
+- **Window, element, and taskbar captures use Windows Graphics Capture** (via the
   [WgcSharp](https://github.com/Giltanas/WgcSharp) package, WGC primary with DXGI fallback).
   They read the window's composited surface, so they are correct **even when the window is
-  occluded** - no focus steal, no window-state changes. Element captures are cropped from a
-  single WGC frame of the parent window.
+  occluded** - no focus steal, no window-state changes. Element and taskbar-part captures
+  are cropped from a single WGC frame of the parent window.
 - If WGC fails, screen pixels are used with a warning (occluded areas then show other windows).
-- **Desktop and taskbar captures read screen pixels** (the taskbar captures blank via WGC).
+- **Desktop captures read screen pixels** - a monitor has no window handle, and WgcSharp
+  captures windows only.
 - **Minimized windows cannot be captured** - restore them manually first.
 - Capture is always passive. The only opt-in side effect is `demo calc --open-pane`, which
   toggles Calculator's sidebar via UIA invoke (this may activate the app) and restores it

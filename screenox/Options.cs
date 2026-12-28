@@ -92,11 +92,12 @@ public static class Usage
               screenox demo calc [--open-pane]              Benchmark: capture Calculator completely
               screenox mcp                                  Run as a stdio MCP server (JSON-RPC)
 
-            Window and element captures use Windows Graphics Capture (via WgcSharp): they
-            read the window's composited surface, so they are correct even when the window
-            is occluded - no focus steal, no window-state changes. If WGC fails, screen
-            pixels are used with a warning. Minimized windows cannot be captured; restore
-            them manually first. Desktop and taskbar captures read screen pixels.
+            Window, element, and taskbar captures use Windows Graphics Capture (via
+            WgcSharp): they read the window's composited surface, so they are correct even
+            when the window is occluded - no focus steal, no window-state changes. If WGC
+            fails, screen pixels are used with a warning. Minimized windows cannot be
+            captured; restore them manually first. Desktop captures read screen pixels
+            (a monitor has no window handle; WgcSharp captures windows only).
             --open-pane (demo only) toggles Calculator's sidebar via UIA invoke, which may
             activate the app.
 

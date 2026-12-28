@@ -113,23 +113,41 @@ public static class CaptureCommands
         if (trays.Count == 0)
             throw new InvalidOperationException("no taskbar window found (Shell_TrayWnd).");
 
+        // The taskbar is a window (Shell_TrayWnd / Shell_SecondaryTrayWnd), so it is
+        // captured via Windows Graphics Capture (WgcSharp) like any other window, and
+        // parts are cropped from that frame - correct even when the taskbar is occluded.
+        // Screen pixels remain the fallback when WGC yields no usable frame.
+        var wantParts = opts.Has("parts");
+        using var session = wantParts ? new UiaSession() : null;
+        var modes = new List<string>();
+
         for (var i = 0; i < trays.Count; i++)
         {
             var tray = trays[i];
+            using var frame = ScreenCapture.CaptureWindowFrame(tray.Handle);
+            var mode = frame is not null ? "wgc" : "screen";
+            if (frame is null)
+                ElementCapture.WarnScreenFallback(tray);
+
             var fileName = trays.Count == 1 ? "taskbar.png" : $"taskbar-{i}.png";
-            using var bmp = ScreenCapture.CaptureRectangle(tray.Bounds);
-            var rel = sink.Save(bmp, fileName);
-            manifest.Add(rel, "taskbar", $"taskbar {(trays.Count == 1 ? "" : i.ToString())}".Trim(), tray.Bounds);
+            var label = $"taskbar {(trays.Count == 1 ? "" : i.ToString())}".Trim();
+            if (frame is not null)
+            {
+                var rel = sink.Save(frame.Bitmap, fileName);
+                manifest.Add(rel, "taskbar", label, tray.Bounds);
+            }
+            else
+            {
+                using var bmp = ScreenCapture.CaptureRectangle(tray.Bounds);
+                var rel = sink.Save(bmp, fileName);
+                manifest.Add(rel, "taskbar", label, tray.Bounds);
+            }
             if (i == 0)
                 manifest.TargetRect = RectInfo.From(tray.Bounds);
-        }
 
-        if (opts.Has("parts"))
-        {
-            using var session = new UiaSession();
-            for (var i = 0; i < trays.Count; i++)
+            if (wantParts)
             {
-                var root = session.FromHandle(trays[i].Handle);
+                var root = session!.FromHandle(tray.Handle);
                 var nodes = UiaTree.Walk(root);
                 File.WriteAllText(Path.Combine(outDir, trays.Count == 1 ? "tree.txt" : $"tree-{i}.txt"), UiaTree.Format(nodes));
 
@@ -140,11 +158,13 @@ public static class CaptureCommands
                     var clamped = Rectangle.Intersect(node.Bounds, ScreenCapture.VirtualScreen);
                     if (clamped.Width <= 0 || clamped.Height <= 0)
                         continue;
-                    var fileName = $"{node.ElementId}_{Naming.Sanitize(node.ControlType)}_{Naming.Sanitize(node.DisplayName)}.png";
+                    var partFileName = $"{node.ElementId}_{Naming.Sanitize(node.ControlType)}_{Naming.Sanitize(node.DisplayName)}.png";
                     try
                     {
-                        using var bmp = ScreenCapture.CaptureRectangle(clamped);
-                        var rel = sink.Save(bmp, $"parts/{fileName}");
+                        using var bmp = ElementCapture.CaptureElement(frame, node.Bounds, clamped, ref mode);
+                        if (bmp is null)
+                            continue;
+                        var rel = sink.Save(bmp, $"parts/{partFileName}");
                         manifest.Add(rel, "taskbar-part", ClassifyTaskbarPart(node), clamped, node);
                     }
                     catch
@@ -153,7 +173,10 @@ public static class CaptureCommands
                     }
                 }
             }
+            modes.Add(mode);
         }
+
+        manifest.Mode = modes.Distinct().Count() == 1 ? modes[0] : "mixed";
 
         manifest.Write(Path.Combine(outDir, "manifest.json"));
         Console.WriteLine($"saved {manifest.Images.Count} image(s) to {Path.GetFullPath(outDir)}");
