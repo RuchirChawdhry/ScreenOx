@@ -2,6 +2,7 @@ version: '3'
 
 # screenox task runner (go-task: https://taskfile.dev)
 #   task build                 incremental build (up-to-date projects are skipped)
+#   task install               publish for the current user and update PATH if needed
 #   task test                  build, then run the test suite without rebuilding
 #   task run -- <args>         run the CLI, e.g. task run -- capture window Calculator
 #   task demo                  benchmark capture of Calculator into .artifacts
@@ -15,15 +16,15 @@ tasks:
     cmds:
       - dotnet build screenox/screenox.csproj --nologo
 
-  build-tests:
-    desc: Incremental build of the test project
+  install:
+    desc: Install screenox for the current user and add it to PATH if needed
     cmds:
-      - dotnet build screenox.Tests/screenox.Tests.csproj --nologo
+      - 'powershell -NoProfile -ExecutionPolicy Bypass -File "{{.TASKFILE_DIR}}/scripts/install.ps1"'
 
   test:
     desc: Run the test suite (incremental build first, then --no-build)
-    deps: [build-tests]
     cmds:
+      - dotnet build screenox.Tests/screenox.Tests.csproj --nologo
       - dotnet test screenox.Tests/screenox.Tests.csproj --no-build --nologo
 
   run:
