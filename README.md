@@ -74,7 +74,25 @@ screenox demo calc [--open-pane]              Benchmark: capture Calculator comp
 
 ## Output
 
-Everything goes to `.artifacts/<name>-<timestamp>/` (or `--out <dir>`):
+Output directory precedence (shared by CLI and MCP):
+
+1. `--out <dir>` / `out_dir` - the exact folder; relative paths resolve against the
+   current directory via `Path.GetFullPath` and results use that absolute destination.
+2. `SCREENOX_OUTPUT_DIR` environment variable - base folder (must be absolute);
+   ScreenOx creates a unique `<prefix>[-<app>]-<timestamp>-<guid>` subfolder inside it.
+3. `%LOCALAPPDATA%\ScreenOx\config.json` - an `output_directory` property (must be
+   absolute) with the same base-folder behavior, e.g. `{ "output_directory": "C:\\Captures" }`.
+4. Default: `%LOCALAPPDATA%\ScreenOx\Captures`.
+
+Non-explicit captures never write to the current directory, and every capture gets a
+unique folder (timestamp + GUID), so simultaneous or same-millisecond captures cannot
+collide. Non-absolute env/config base folders and invalid config fail with actionable
+errors.
+`task demo` and `task smoke` set `SCREENOX_OUTPUT_DIR` to the repo `.artifacts` folder
+to keep development captures in the repo. `tree` writes files only when `--out` is
+explicitly given.
+
+Example capture contents:
 
 ```
 .artifacts/calc-demo-.../

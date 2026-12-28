@@ -9,68 +9,183 @@ public class CaptureTargetsTests
     private static WindowInfo Win(long handle, string title) =>
         new(new IntPtr(handle), title, "SomeClass", 42, "proc", new Rectangle(0, 0, 100, 100), false);
 
-    [Fact]
-    public void OutDir_ExplicitDir_ReturnsIt()
+    private static string TempDir(string name) =>
+        Path.Combine(Path.GetTempPath(), $"screenox-tests-{name}-{Guid.NewGuid():N}");
+
+    private static string WriteConfig(string json)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "screenox-tests-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(Path.GetTempPath(), $"screenox-test-config-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, json);
+        return path;
+    }
+
+    private static void DeleteIfExists(string? path)
+    {
+        if (path is null) return;
+        if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+        if (File.Exists(path)) File.Delete(path);
+    }
+
+    // ----- output directory precedence -----
+
+    [Fact]
+    public void OutDir_ExplicitAbsoluteDir_ReturnsExactFolder()
+    {
+        var dir = TempDir("explicit");
         try
         {
-            var result = CaptureTargets.OutDir("ignored", dir);
+            var result = CaptureTargets.OutDir("ignored", dir, null, "C:\\env", "C:\\config.json", "C:\\default");
             Assert.Equal(dir, result);
             Assert.True(Directory.Exists(dir));
         }
-        finally
-        {
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
-        }
+        finally { DeleteIfExists(dir); }
     }
 
     [Fact]
-    public void OutDir_NoTargets_UnderArtifactsWithPrefix()
+    public void OutDir_ExplicitRelativeDir_ResolvesToAbsolute()
     {
-        var dir = CaptureTargets.OutDir("test", null);
+        var name = $"screenox-tests-rel-{Guid.NewGuid():N}";
         try
         {
-            Assert.StartsWith(".artifacts", dir);
-            Assert.Contains("test-", dir);
+            var result = CaptureTargets.OutDir("ignored", name, null, "C:\\env", "C:\\config.json", "C:\\default");
+            Assert.Equal(Path.GetFullPath(name), result);
+            Assert.True(Path.IsPathFullyQualified(result));
+            Assert.True(Directory.Exists(result));
         }
-        finally
+        finally { DeleteIfExists(Path.GetFullPath(name)); }
+    }
+
+    [Fact]
+    public void OutDir_ExplicitEmpty_ThrowsActionable()
+    {
+        var ex = Assert.Throws<ArgumentException>(
+            () => CaptureTargets.OutDir("test", "   ", null, null, null, null));
+        Assert.Contains("must not be empty", ex.Message);
+    }
+
+    [Fact]
+    public void OutDir_EnvVar_CreatesUniqueSubfolderUnderEnvDir()
+    {
+        var envDir = TempDir("env");
+        var defaultDir = TempDir("default");
+        try
         {
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            var result = CaptureTargets.OutDir("test", null, null, envDir, null, defaultDir);
+            Assert.StartsWith(envDir, result);
+            Assert.NotEqual(envDir, result);
+            Assert.Contains("test-", result);
+            Assert.True(Directory.Exists(result));
         }
+        finally { DeleteIfExists(envDir); DeleteIfExists(defaultDir); }
+    }
+
+    [Fact]
+    public void OutDir_EnvVarOverridesConfig()
+    {
+        var envDir = TempDir("env");
+        var configDir = TempDir("config");
+        var config = WriteConfig($"{{ \"output_directory\": \"{configDir.Replace("\\", "\\\\")}\" }}");
+        try
+        {
+            var result = CaptureTargets.OutDir("test", null, null, envDir, config, TempDir("default"));
+            Assert.StartsWith(envDir, result);
+        }
+        finally { DeleteIfExists(envDir); DeleteIfExists(configDir); DeleteIfExists(config); }
+    }
+
+    [Fact]
+    public void OutDir_ConfigUsedWhenEnvMissing()
+    {
+        var configDir = TempDir("config");
+        var config = WriteConfig($"{{ \"output_directory\": \"{configDir.Replace("\\", "\\\\")}\" }}");
+        try
+        {
+            var result = CaptureTargets.OutDir("test", null, null, null, config, TempDir("default"));
+            Assert.StartsWith(configDir, result);
+            Assert.True(Directory.Exists(result));
+        }
+        finally { DeleteIfExists(configDir); DeleteIfExists(config); }
+    }
+
+    [Fact]
+    public void OutDir_ConfigInvalidJson_ThrowsActionable()
+    {
+        var config = WriteConfig("{ not json");
+        try
+        {
+            var ex = Assert.Throws<InvalidOperationException>(
+                () => CaptureTargets.OutDir("test", null, null, null, config, TempDir("default")));
+            Assert.Contains("not valid JSON", ex.Message);
+            Assert.Contains(config, ex.Message);
+        }
+        finally { DeleteIfExists(config); }
+    }
+
+    [Fact]
+    public void OutDir_ConfigRelativeOutputDirectory_ThrowsActionable()
+    {
+        var config = WriteConfig("{ \"output_directory\": \"relative\\\\dir\" }");
+        try
+        {
+            var ex = Assert.Throws<InvalidOperationException>(
+                () => CaptureTargets.OutDir("test", null, null, null, config, TempDir("default")));
+            Assert.Contains("absolute path", ex.Message);
+        }
+        finally { DeleteIfExists(config); }
+    }
+
+    [Fact]
+    public void OutDir_EnvVarRelativePath_ThrowsActionable()
+    {
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => CaptureTargets.OutDir("test", null, null, "relative\\dir", null, TempDir("default")));
+        Assert.Contains("SCREENOX_OUTPUT_DIR", ex.Message);
+        Assert.Contains("absolute path", ex.Message);
+    }
+
+    [Fact]
+    public void OutDir_DefaultUsedWhenNoEnvNoConfig()
+    {
+        var defaultDir = TempDir("default");
+        var missingConfig = Path.Combine(Path.GetTempPath(), $"screenox-missing-{Guid.NewGuid():N}.json");
+        try
+        {
+            var result = CaptureTargets.OutDir("test", null, null, null, missingConfig, defaultDir);
+            Assert.StartsWith(defaultDir, result);
+            Assert.True(Directory.Exists(result));
+        }
+        finally { DeleteIfExists(defaultDir); }
     }
 
     [Fact]
     public void OutDir_WithTargets_IncludesAppName()
     {
+        var defaultDir = TempDir("default");
         var targets = new[] { Win(0x1A2B, "Calculator") };
-        var dir = CaptureTargets.OutDir("window", null, targets);
         try
         {
-            Assert.StartsWith(".artifacts", dir);
-            Assert.Contains("window-Calculator-", dir);
+            var result = CaptureTargets.OutDir("window", null, targets, null, null, defaultDir);
+            Assert.Contains("window-Calculator-", result);
         }
-        finally
-        {
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
-        }
+        finally { DeleteIfExists(defaultDir); }
     }
 
     [Fact]
-    public void OutDir_MillisecondResolution_AvoidsCollision()
+    public void OutDir_RapidCalls_NeverCollide()
     {
-        var dir1 = CaptureTargets.OutDir("test", null);
-        var dir2 = CaptureTargets.OutDir("test", null);
+        var defaultDir = TempDir("default");
         try
         {
+            var dir1 = CaptureTargets.OutDir("test", null, null, null, null, defaultDir);
+            var dir2 = CaptureTargets.OutDir("test", null, null, null, null, defaultDir);
             Assert.NotEqual(dir1, dir2);
+            Assert.True(Directory.Exists(dir1));
+            Assert.True(Directory.Exists(dir2));
         }
-        finally
-        {
-            if (Directory.Exists(dir1)) Directory.Delete(dir1, recursive: true);
-            if (Directory.Exists(dir2)) Directory.Delete(dir2, recursive: true);
-        }
+        finally { DeleteIfExists(defaultDir); }
     }
+
+    // ----- target resolution -----
 
     [Fact]
     public void Resolve_SingleMatch_FlatIntoBaseDir()

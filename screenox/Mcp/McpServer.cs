@@ -270,7 +270,7 @@ public static class McpServer
             Tool("capture_window",
                 "Capture one or ALL fuzzy-matching windows (each match into its own subfolder) via Windows Graphics Capture; works on occluded windows. Returns text plus up to 3 images.",
                 Props(("query", "string", "Fuzzy window query (required)"),
-                      ("out_dir", "string", "Output directory (default .artifacts/mcp-capture_window-<app>-<ts>)"),
+                      ("out_dir", "string", "Output directory (exact folder; relative paths resolve against the server working directory; default %LOCALAPPDATA%\\ScreenOx\\Captures)"),
                       ("format", "string", "png (default) or jpeg - never bmp")),
                 required: new[] { "query" }),
             Tool("capture_elements",

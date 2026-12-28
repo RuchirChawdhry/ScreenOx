@@ -35,12 +35,18 @@ tasks:
   demo:
     desc: Benchmark capture of Calculator into .artifacts (passive; -- --open-pane toggles the sidebar)
     deps: [build]
+    # Keep development captures in the repo .artifacts folder instead of the
+    # per-user default (%LOCALAPPDATA%\ScreenOx\Captures).
+    env:
+      SCREENOX_OUTPUT_DIR: '{{.TASKFILE_DIR}}/.artifacts'
     cmds:
       - dotnet run --project screenox --no-build -- demo calc {{.CLI_ARGS}}
 
   smoke:
     desc: Passive smoke check - lists screens/windows and captures the taskbar with parts
     deps: [build]
+    env:
+      SCREENOX_OUTPUT_DIR: '{{.TASKFILE_DIR}}/.artifacts'
     cmds:
       - dotnet run --project screenox --no-build -- list screens
       - dotnet run --project screenox --no-build -- list windows

@@ -101,7 +101,13 @@ public static class Usage
             (every word must match). When several windows match, ALL of them are captured,
             each into its own subfolder.
             Images are saved as png (default) or jpeg via --format png|jpeg - never bmp.
-            Output goes to --out <dir> or .artifacts/<name>-<timestamp>/ with a manifest.json.
+            Output directory precedence: --out <dir> (exact folder; relative paths
+            resolve against the current directory), then SCREENOX_OUTPUT_DIR, then
+            %LOCALAPPDATA%\ScreenOx\config.json output_directory, then
+            %LOCALAPPDATA%\ScreenOx\Captures. Env/config base folders must be absolute.
+            Non-explicit levels get a unique <name>-<timestamp>-<guid> subfolder;
+            default captures never write to the current directory. Each capture includes
+            a manifest.json. 'tree' writes files only when --out is explicitly given.
             """);
     }
 }
