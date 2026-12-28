@@ -1,4 +1,10 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 using ScreenOx.Capture;
 using ScreenOx.Commands;
 using ScreenOx.Native;
@@ -6,142 +12,86 @@ using ScreenOx.Native;
 namespace ScreenOx.Mcp;
 
 /// <summary>
-/// Minimal stdio MCP server (newline-delimited JSON-RPC 2.0). Tools build structured
-/// request records and call command classes directly with Console.Out redirected, so
-/// the protocol channel stays clean; warnings still go to stderr. Capture tools return
-/// text plus base64 image content blocks (png or jpeg, never bmp) so agents can see
-/// the screenshots.
+/// Stdio MCP server built on the official ModelContextProtocol SDK (NuGet ModelContextProtocol
+/// 2.5.0). The SDK owns stdio framing, JSON-RPC and the initialize handshake; custom
+/// ListTools/CallTool handlers build the same structured request records as before and call
+/// the command classes directly with Console.Out redirected, so the protocol channel stays
+/// clean and warnings still go to stderr. Tool names, parameter schemas, text + image results
+/// and actionable isError behavior match the previous hand-written server. Capture tools
+/// return text plus image content blocks (png or jpeg, never bmp) so agents can see the
+/// screenshots.
 /// </summary>
 public static class McpServer
 {
     private const string ServerVersion = "0.4.0";
-    private static readonly string[] SupportedVersions = { "2024-11-05", "2025-03-26", "2025-06-18" };
 
     public static int Run()
     {
-        Console.Error.WriteLine("screenox mcp: stdio server ready");
-        string? line;
-        while ((line = Console.In.ReadLine()) != null)
-        {
-            if (string.IsNullOrWhiteSpace(line))
-                continue;
-            JsonNode? message;
-            try { message = JsonNode.Parse(line); }
-            catch
-            {
-                Write(ErrorResponse(null, -32700, "Parse error"));
-                continue;
-            }
-            if (message is null)
-                continue;
-            Handle(message);
-        }
+        Console.Error.WriteLine("screenox mcp: stdio server ready (ModelContextProtocol SDK 2.5.0)");
+        RunAsync().GetAwaiter().GetResult();
         return 0;
     }
 
-    private static void Handle(JsonNode message)
+    private static async Task RunAsync()
     {
-        var id = message["id"]?.DeepClone();
-        var method = message["method"]?.GetValue<string>() ?? "";
-        try
-        {
-            switch (method)
+        var builder = Host.CreateApplicationBuilder(Array.Empty<string>());
+        builder.Logging.ClearProviders(); // keep stdout protocol-only; no host logs
+        builder.Services.AddMcpServer(options =>
             {
-                case "initialize":
-                    Write(ResultResponse(id, InitializeResult(message)));
-                    break;
-                case "ping":
-                    Write(ResultResponse(id, new JsonObject()));
-                    break;
-                case "tools/list":
-                    Write(ResultResponse(id, ToolsList()));
-                    break;
-                case "tools/call":
-                    Write(ResultResponse(id, CallToolSafely(message["params"])));
-                    break;
-                default:
-                    if (id is null)
-                        return; // Notification: no response.
-                    Write(ErrorResponse(id, -32601, $"Method not found: {method}"));
-                    break;
+                options.ServerInfo = new Implementation { Name = "screenox", Version = ServerVersion };
+                options.Capabilities = new ServerCapabilities { Tools = new ToolsCapability { ListChanged = false } };
+            })
+            .WithStdioServerTransport()
+            .WithListToolsHandler((_, _) =>
+                new ValueTask<ListToolsResult>(new ListToolsResult { Tools = ToolsList() }))
+            .WithCallToolHandler((request, _) =>
+                new ValueTask<CallToolResult>(CallTool(request.Params)));
+        using var host = builder.Build();
+        await host.RunAsync();
+    }
+
+    // ----- tool dispatch -----
+
+    // Serializes the entire tool dispatch - target resolution, out_dir creation, Console.Out
+    // capture and image collection. The SDK may invoke tool calls concurrently; locking the whole
+    // dispatch preserves the old sequential semantics and prevents same-query calls from
+    // colliding on default (timestamp-based) output directories.
+    private static readonly object CaptureLock = new();
+
+    private static CallToolResult CallTool(CallToolRequestParams? parameters)
+    {
+        lock (CaptureLock)
+        {
+            try
+            {
+                var name = parameters?.Name
+                    ?? throw new InvalidOperationException("missing tool name");
+                var args = parameters?.Arguments;
+                return name switch
+                {
+                    "list_windows" => ToolListWindows(args),
+                    "list_screens" => ToolListScreens(),
+                    "capture_window" => ToolCaptureWindow(args),
+                    "capture_elements" => ToolCaptureElements(args),
+                    "capture_element" => ToolCaptureElement(args),
+                    "capture_desktop" => ToolCaptureDesktop(args),
+                    "capture_taskbar" => ToolCaptureTaskbar(args),
+                    "get_tree" => ToolGetTree(args),
+                    _ => throw new InvalidOperationException($"unknown tool '{name}'"),
+                };
+            }
+            catch (Exception ex)
+            {
+                return new CallToolResult
+                {
+                    Content = new List<ContentBlock> { new TextContentBlock { Text = ex.Message } },
+                    IsError = true,
+                };
             }
         }
-        catch (Exception ex)
-        {
-            if (id is not null)
-                Write(ErrorResponse(id, -32603, ex.Message));
-        }
     }
 
-    // ----- protocol -----
-
-    private static JsonObject InitializeResult(JsonNode message)
-    {
-        var requested = message["params"]?["protocolVersion"]?.GetValue<string>();
-        var version = requested is not null && SupportedVersions.Contains(requested)
-            ? requested
-            : SupportedVersions[0];
-        return new JsonObject
-        {
-            ["protocolVersion"] = version,
-            ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
-            ["serverInfo"] = new JsonObject { ["name"] = "screenox", ["version"] = ServerVersion },
-        };
-    }
-
-    private static JsonObject ResultResponse(JsonNode? id, JsonObject result) => new()
-    {
-        ["jsonrpc"] = "2.0",
-        ["id"] = id,
-        ["result"] = result,
-    };
-
-    private static JsonObject ErrorResponse(JsonNode? id, int code, string message) => new()
-    {
-        ["jsonrpc"] = "2.0",
-        ["id"] = id,
-        ["error"] = new JsonObject { ["code"] = code, ["message"] = message },
-    };
-
-    private static void Write(JsonObject response)
-    {
-        Console.Out.WriteLine(response.ToJsonString());
-        Console.Out.Flush();
-    }
-
-    // ----- tools -----
-
-    private static JsonObject CallToolSafely(JsonNode? paramsNode)
-    {
-        try
-        {
-            var name = paramsNode?["name"]?.GetValue<string>()
-                ?? throw new InvalidOperationException("missing tool name");
-            var args = paramsNode?["arguments"] as JsonObject;
-            return name switch
-            {
-                "list_windows" => ToolListWindows(args),
-                "list_screens" => ToolListScreens(),
-                "capture_window" => ToolCaptureWindow(args),
-                "capture_elements" => ToolCaptureElements(args),
-                "capture_element" => ToolCaptureElement(args),
-                "capture_desktop" => ToolCaptureDesktop(args),
-                "capture_taskbar" => ToolCaptureTaskbar(args),
-                "get_tree" => ToolGetTree(args),
-                _ => throw new InvalidOperationException($"unknown tool '{name}'"),
-            };
-        }
-        catch (Exception ex)
-        {
-            return new JsonObject
-            {
-                ["content"] = new JsonArray { TextContent(ex.Message) },
-                ["isError"] = true,
-            };
-        }
-    }
-
-    private static JsonObject ToolListWindows(JsonObject? args)
+    private static CallToolResult ToolListWindows(IDictionary<string, JsonElement>? args)
     {
         var query = Optional(args, "query");
         var windows = query is null
@@ -154,7 +104,7 @@ public static class McpServer
         return ToolResult(string.Join('\n', lines) + $"\n-- {windows.Count} window(s)");
     }
 
-    private static JsonObject ToolListScreens()
+    private static CallToolResult ToolListScreens()
     {
         var lines = ScreenCapture.GetMonitors().Select(m =>
             $"monitor {m.Index}: {m.Device} bounds=({m.Bounds.X},{m.Bounds.Y} {m.Bounds.Width}x{m.Bounds.Height})" +
@@ -163,7 +113,7 @@ public static class McpServer
         return ToolResult(string.Join('\n', lines) + $"\nvirtual screen: ({vs.X},{vs.Y} {vs.Width}x{vs.Height})");
     }
 
-    private static JsonObject ToolCaptureWindow(JsonObject? args)
+    private static CallToolResult ToolCaptureWindow(IDictionary<string, JsonElement>? args)
     {
         var targets = ResolveTargets(args);
         var req = new WindowCaptureRequest(
@@ -175,7 +125,7 @@ public static class McpServer
         return ToolResult(output, CollectImages(outDir, new[] { "window.png", "window.jpg" }, SearchOption.AllDirectories, max: 3));
     }
 
-    private static JsonObject ToolCaptureElements(JsonObject? args)
+    private static CallToolResult ToolCaptureElements(IDictionary<string, JsonElement>? args)
     {
         var targets = ResolveTargets(args);
         var req = new ElementsCaptureRequest(
@@ -186,10 +136,10 @@ public static class McpServer
         var output = RunCapturingOutput(() => CaptureCommands.Elements(req with { OutDir = outDir }));
         // Many images per call: return the text summary and paths only.
         return ToolResult(output + "\nimages: " + string.Join(", ", Directory.EnumerateFiles(outDir, "*.*", SearchOption.AllDirectories)
-            .Where(f => f.EndsWith(".png") || f.EndsWith(".jpg")).Take(50)), new List<JsonObject>());
+            .Where(f => f.EndsWith(".png") || f.EndsWith(".jpg")).Take(50)), new List<ContentBlock>());
     }
 
-    private static JsonObject ToolCaptureElement(JsonObject? args)
+    private static CallToolResult ToolCaptureElement(IDictionary<string, JsonElement>? args)
     {
         var targets = ResolveTargets(args);
         var req = new ElementCaptureRequest(
@@ -202,7 +152,7 @@ public static class McpServer
         return ToolResult(output, CollectImages(outDir, new[] { "*.png", "*.jpg" }, SearchOption.AllDirectories, max: 3));
     }
 
-    private static JsonObject ToolCaptureDesktop(JsonObject? args)
+    private static CallToolResult ToolCaptureDesktop(IDictionary<string, JsonElement>? args)
     {
         var req = new DesktopCaptureRequest(
             Monitor: Optional(args, "monitor"),
@@ -213,7 +163,7 @@ public static class McpServer
         return ToolResult(output, CollectImages(outDir, new[] { "*.png", "*.jpg" }, SearchOption.TopDirectoryOnly, max: 1));
     }
 
-    private static JsonObject ToolCaptureTaskbar(JsonObject? args)
+    private static CallToolResult ToolCaptureTaskbar(IDictionary<string, JsonElement>? args)
     {
         var partsStr = Optional(args, "parts");
         var req = new TaskbarCaptureRequest(
@@ -225,7 +175,7 @@ public static class McpServer
         return ToolResult(output, CollectImages(outDir, new[] { "taskbar.png", "taskbar.jpg" }, SearchOption.TopDirectoryOnly, max: 1));
     }
 
-    private static JsonObject ToolGetTree(JsonObject? args)
+    private static CallToolResult ToolGetTree(IDictionary<string, JsonElement>? args)
     {
         var targets = ResolveTargets(args);
         var depthStr = Optional(args, "max_depth");
@@ -242,25 +192,28 @@ public static class McpServer
 
     // ----- helpers -----
 
-    private static IReadOnlyList<WindowInfo> ResolveTargets(JsonObject? args)
+    private static IReadOnlyList<WindowInfo> ResolveTargets(IDictionary<string, JsonElement>? args)
     {
         var query = Required(args, "query");
         return WindowFinder.FindAll(query);
     }
 
-    private static string Required(JsonObject? args, string name)
+    private static string Required(IDictionary<string, JsonElement>? args, string name)
     {
         return Optional(args, name)
             ?? throw new InvalidOperationException($"missing required argument '{name}'");
     }
 
-    private static string? Optional(JsonObject? args, string name)
+    private static string? Optional(IDictionary<string, JsonElement>? args, string name)
     {
-        var value = args?[name]?.GetValue<string>();
-        return string.IsNullOrEmpty(value) ? null : value;
+        if (args is null || !args.TryGetValue(name, out var value))
+            return null;
+        var text = value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString();
+        return string.IsNullOrEmpty(text) ? null : text;
     }
 
-    /// <summary>Runs a command class with Console.Out redirected so stdout stays protocol-clean.</summary>
+    /// <summary>Runs a command class with Console.Out redirected so stdout stays protocol-clean.
+    /// Callers hold CaptureLock for the whole dispatch, so no other tool call can interleave.</summary>
     private static string RunCapturingOutput(Func<int> action)
     {
         var writer = new StringWriter();
@@ -279,9 +232,9 @@ public static class McpServer
         return writer.ToString().Trim();
     }
 
-    private static List<JsonObject> CollectImages(string outDir, string[] patterns, SearchOption option, int max)
+    private static List<ContentBlock> CollectImages(string outDir, string[] patterns, SearchOption option, int max)
     {
-        var images = new List<JsonObject>();
+        var images = new List<ContentBlock>();
         if (!Directory.Exists(outDir))
             return images;
         foreach (var pattern in patterns)
@@ -290,31 +243,24 @@ public static class McpServer
             {
                 if (images.Count >= max)
                     return images;
-                images.Add(new JsonObject
-                {
-                    ["type"] = "image",
-                    ["data"] = Convert.ToBase64String(File.ReadAllBytes(file)),
-                    ["mimeType"] = file.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ? "image/jpeg" : "image/png",
-                });
+                var mimeType = file.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ? "image/jpeg" : "image/png";
+                images.Add(ImageContentBlock.FromBytes(File.ReadAllBytes(file), mimeType));
             }
         }
         return images;
     }
 
-    private static JsonObject TextContent(string text) => new() { ["type"] = "text", ["text"] = text };
-
-    private static JsonObject ToolResult(string text, List<JsonObject>? images = null)
+    private static CallToolResult ToolResult(string text, List<ContentBlock>? images = null)
     {
-        var content = new JsonArray { TextContent(text) };
+        var content = new List<ContentBlock> { new TextContentBlock { Text = text } };
         if (images is not null)
-            foreach (var image in images)
-                content.Add(image);
-        return new JsonObject { ["content"] = content, ["isError"] = false };
+            content.AddRange(images);
+        return new CallToolResult { Content = content, IsError = false };
     }
 
-    private static JsonObject ToolsList()
+    private static List<Tool> ToolsList()
     {
-        var tools = new JsonArray
+        return new List<Tool>
         {
             Tool("list_windows",
                 "List top-level windows (handle, pid, title, bounds). Optional fuzzy query: handle 0x1A2B, pid, or words matching title/process.",
@@ -357,7 +303,6 @@ public static class McpServer
                       ("out_dir", "string", "Also write tree files to this directory")),
                 required: new[] { "query" }),
         };
-        return new JsonObject { ["tools"] = tools };
     }
 
     private static JsonObject Props(params (string Name, string Type, string Description)[] properties)
@@ -368,7 +313,7 @@ public static class McpServer
         return props;
     }
 
-    private static JsonObject Tool(string name, string description, JsonObject properties, string[]? required = null)
+    private static Tool Tool(string name, string description, JsonObject properties, string[]? required = null)
     {
         var schema = new JsonObject
         {
@@ -378,11 +323,12 @@ public static class McpServer
         };
         if (required is { Length: > 0 })
             schema["required"] = new JsonArray(required.Select(r => (JsonNode)r).ToArray());
-        return new JsonObject
+        return new Tool
         {
-            ["name"] = name,
-            ["description"] = description,
-            ["inputSchema"] = schema,
+            Name = name,
+            Description = description,
+            InputSchema = JsonSerializer.SerializeToElement(schema),
         };
     }
+
 }
