@@ -1,166 +1,144 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<div align="center">
+  <img src="assets/screenox.webp" width="144" height="144" alt="">
+  <h1>ScreenOx</h1>
+  <p><strong>Capture a Windows app, right down to a single button.</strong></p>
 
-# ScreenOx
+[![NuGet](https://img.shields.io/nuget/v/ScreenOx?logo=nuget&color=0879c9)](https://www.nuget.org/packages/ScreenOx)
+[![Downloads](https://img.shields.io/nuget/dt/ScreenOx?color=0879c9)](https://www.nuget.org/packages/ScreenOx)
+[![Release workflow](https://github.com/RuchirChawdhry/ScreenOx/actions/workflows/nuget-release.yml/badge.svg)](https://github.com/RuchirChawdhry/ScreenOx/actions/workflows/nuget-release.yml)
+[![.NET 10](https://img.shields.io/badge/.NET-10-512bd4)](https://dotnet.microsoft.com/download/dotnet/10.0)
+[![MCP](https://img.shields.io/badge/MCP-stdio-087f83)](docs/mcp.md)
+[![MIT](https://img.shields.io/badge/license-MIT-238636)](LICENSE)
 
-A Windows CLI for capturing screenshots of the desktop, windows, the taskbar, and every
-UI Automation element inside a window - built for both humans and agents. Benchmark target:
-Windows Calculator (`demo calc` captures the whole window, titlebar, icon, all buttons, and
-the navigation sidebar whole and per item).
+[Install](#install) · [Quick start](#quick-start) · [MCP](#use-with-an-ai-agent) · [Examples](#examples) · [CLI reference](docs/cli-reference.md) · [Troubleshooting](docs/troubleshooting.md)
+</div>
 
-Created in [T3 Code](https://t3.codes).
+You’re writing a guide and need a picture of one button. You could bring the app to the front, take a screenshot and crop it by hand. Then do it again for the next twenty buttons.
 
-## Requirements
+ScreenOx is a Windows screenshot CLI and MCP server that can save those buttons in one pass. It captures the window, asks Windows UI Automation where each control sits, and saves each usable crop alongside the original image. You can keep working in the window in front.
 
-- Windows 10 1803+ (Windows Graphics Capture)
-- .NET 10 SDK
-- [go-task](https://taskfile.dev) (`scoop install task`) for the task runner
+![Illustration showing Calculator behind Notes, its unobstructed capture, and individual button images with a UI tree and manifest](assets/capture.svg)
 
-## Install the .NET tool
+*Illustration of a single capture. Try it with Windows Calculator below.*
 
-On Windows 11, install the .NET 10 SDK and .NET 10 Windows Desktop Runtime, then:
+## Install
+
+On Windows, install the [.NET 10 SDK and Windows Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). For window, control and taskbar captures you’ll need Windows 11 or Windows 10 with [the window capture API introduced in 1903](https://learn.microsoft.com/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow). That’s the API minimum. See [.NET’s supported Windows versions](https://learn.microsoft.com/dotnet/core/install/windows) for runtime support.
 
 ```powershell
 dotnet tool install --global ScreenOx
 screenox --help
-screenox list windows
-screenox capture window Calculator
 ```
 
-For an update, run `dotnet tool update --global ScreenOx`. Agents can launch the
-stdio MCP server with command `screenox` and arguments `["mcp"]`.
-Windows is required; the .NET tool package does not support Linux or macOS.
+<details>
+<summary>Update or uninstall</summary>
+
+```powershell
+dotnet tool update --global ScreenOx
+dotnet tool uninstall --global ScreenOx
+```
+
+</details>
 
 ## Quick start
 
-```bash
-task build                          # incremental build
-task run -- list windows            # list top-level windows
-task run -- capture window Calculator
-task demo                           # benchmark: capture Calculator into .artifacts
-task test                           # run the test suite
-task verify                         # build + test + smoke check
+Run this in PowerShell from a folder where you’d like to keep the results.
+
+```powershell
+screenox demo calc --out .\calculator
+explorer.exe .\calculator
 ```
 
-## Commands
+ScreenOx opens Calculator if needed. Start with `window.png`, then look in `buttons/`. Pick a button and find its filename in `manifest.json` to see the exact rectangle it came from.
 
-```
-screenox list windows [--all]                 List top-level windows (handle, pid, title, bounds)
-screenox list screens                         List monitors
+Want the navigation items too? Run `screenox demo calc --open-pane --out .\with-sidebar`. This can activate Calculator while it opens the pane and tries to restore it afterwards.
 
-screenox capture desktop [--monitor N|all]    Capture the virtual screen or one monitor
-screenox capture window <query>               Capture a whole window
-screenox capture taskbar [--parts]            Capture the taskbar, optionally each UIA part
-screenox capture elements <query>             Capture every UIA element in a window
-screenox capture element <query> <id|name>    Capture one UIA element (id from 'tree')
+[Generate a browsable gallery from Calculator](CONTRIBUTING.md#refresh-the-example-gallery)
 
-screenox tree <query> [--max-depth N]         Dump the UIA tree of a window
-screenox demo calc [--open-pane]              Benchmark: capture Calculator completely
+### Try your own app
+
+```powershell
+screenox list windows
+screenox tree Calculator
+screenox capture elements Calculator --out .\controls
 ```
 
-`<query>` is a window handle (`0x1A2B`), process id, or title/process substring.
+Replace `Calculator` with your window title. **Every matching window is included.** To pick just one, copy its handle from `list windows`. For one control, use an ID from the current tree.
 
-## Capture model
-
-- **Window, element, and taskbar captures use Windows Graphics Capture** (vendored WGC
-  backend in `Capture/WgcWindowCapture.cs`, derived from
-  [WgcSharp](https://github.com/Giltanas/WgcSharp) 1.1.1, MIT - see THIRD-PARTY-NOTICES.md).
-  They read the window's composited surface, so they are correct **even when the window is
-  occluded** - no focus steal, no window-state changes. Element and taskbar-part captures
-  are cropped from a single WGC frame of the parent window. The backend accepts the first
-  frame that contains any opaque pixel (bounded by a 2s deadline and 5 distinct frames) and
-  rejects fully transparent frames; the stock WgcSharp loop discarded the first frame and
-  accepted the second unvalidated, which timed out or returned empty frames for static
-  surfaces like the taskbar.
-- Window, element, and taskbar captures are **WGC-only**: when WGC produces no valid frame
-  (blank, unrendered, cloaked, or capture-protected surface) the command fails with an
-  actionable error and a nonzero exit code - screen pixels are never substituted, regardless
-  of occlusion. Element and taskbar-part images are cropped from the same validated frame,
-  clipped to its bounds; elements lying fully outside the frame are skipped and recorded with
-  a reason in `manifest.json` (`Skipped`). One exception: some Win32 UIA proxies (notably a
-  ComboBox's inner text child) report **parent-relative** bounds - when a child rect misses
-  its parent but lands fully inside it once offset by the parent's origin, the rect is
-  corrected, cropped, and the correction is recorded as a `Note` on the manifest image entry.
-- **Desktop captures read screen pixels** - a monitor has no window handle, and window
-  capture here is WGC-only.
-- **Minimized windows cannot be captured** - restore them manually first.
-- Capture is always passive. The only opt-in side effect is `demo calc --open-pane`, which
-  toggles Calculator's sidebar via UIA invoke (this may activate the app) and restores it
-  afterwards. Without the flag, a run performs no invokes at all.
-
-## Output
-
-Output directory precedence (shared by CLI and MCP):
-
-1. `--out <dir>` / `out_dir` - the exact folder; relative paths resolve against the
-   current directory via `Path.GetFullPath` and results use that absolute destination.
-2. `SCREENOX_OUTPUT_DIR` environment variable - base folder (must be absolute);
-   ScreenOx creates a unique `<prefix>[-<app>]-<timestamp>-<guid>` subfolder inside it.
-3. `%LOCALAPPDATA%\ScreenOx\config.json` - an `output_directory` property (must be
-   absolute) with the same base-folder behavior, e.g. `{ "output_directory": "C:\\Captures" }`.
-4. Default: `%LOCALAPPDATA%\ScreenOx\Captures`.
-
-Non-explicit captures never write to the current directory, and every capture gets a
-unique folder (timestamp + GUID), so simultaneous or same-millisecond captures cannot
-collide. Non-absolute env/config base folders and invalid config fail with actionable
-errors.
-`task demo` and `task smoke` set `SCREENOX_OUTPUT_DIR` to the repo `.artifacts` folder
-to keep development captures in the repo. `tree` writes files only when `--out` is
-explicitly given.
-
-Example capture contents:
-
-```
-.artifacts/calc-demo-.../
-  window.png                 whole window (WGC frame)
-  elements/                  every UIA element, cropped from the frame
-  buttons/  titlebar/  icon.png  sidebar/   demo groups
-  tree.txt                   UIA tree with stable element ids (e0, e1, ...)
-  manifest.json              every image: file, kind, label, screen rect, element id
+```powershell
+# Replace both sample IDs with yours.
+screenox capture element 0x1A2B e12 --out .\button
 ```
 
-Window-based captures record `mode: "wgc"`; desktop captures read screen pixels by design.
-Skipped elements are listed in `manifest.json` with their skip reason.
+## Use with an AI agent
 
-## NuGet tool package
+ScreenOx includes a local [Model Context Protocol server](docs/mcp.md). In a client that uses `mcpServers`, add this entry to your configuration.
 
-- Repository: https://github.com/RuchirChawdhry/ScreenOx (also the package's
-  `RepositoryUrl`/`PackageProjectUrl`).
-- `task pack` publishes the app framework-dependent (`net10.0-windows`, Release) and packs
-  the lean tool package **ScreenOx 0.4.0** into `.artifacts/nuget` using the dedicated
-  `packaging/screenox.Packaging.csproj` (net10.0).
-- Package layout: `tools/net10.0/any/` with `screenox.dll`, `screenox.deps.json`,
-  `screenox.runtimeconfig.json`, all runtime dependency DLLs, and
-  `DotnetToolSettings.xml` (`Name=screenox`, `EntryPoint=screenox.dll`, `Runner=dotnet`).
-  The exe host, PDBs and the Windows SDK projection DLL are excluded; dependencies are
-  bundled, so install needs no restore from a remote feed.
-- `task smoke-install` installs from the local `.artifacts/nuget` feed into an isolated
-  `--tool-path` (`.artifacts/tool-install`) and runs the installed shim.
-- Caveat: the exe host (which carries the DPI-aware `app.manifest`) is not packed; the
-  `dotnet` shim hosts `screenox.dll`, so DPI awareness follows the runtime host rather
-  than the exe manifest. No OS display settings are changed.
-- Releases publish from GitHub Actions (`.github/workflows/nuget-release.yml`): a strict
-  vSemVer tag (`v0.4.0`) triggers build/test/pack/install-smoke and publishes to NuGet.org
-  via OIDC trusted publishing (no long-lived API keys). `workflow_dispatch` validates only. See
-  [docs/nuget-trusted-publishing.md](docs/nuget-trusted-publishing.md).
-
-## Project layout
-
-```
-screenox/            the CLI
-  Native/            Win32/DWM interop, window enumeration, occlusion estimate
-  Capture/           WGC window frames (vendored backend), screen capture, cropping
-  Automation/        UIA tree walking (FlaUI)
-  Commands/          list / capture / tree / demo commands
-  Output/            manifest + file naming
-screenox.Tests/      xUnit tests for the pure logic (run with: task test)
-.github/workflows/   nuget-release.yml CI/release pipeline
-scripts/             install.ps1, mcp-stdio-smoke.py (headless MCP smoke)
-docs/                nuget-trusted-publishing.md release policy
-Taskfile.yml         build / test / run / demo / smoke / verify / clean
+```json
+{
+  "mcpServers": {
+    "screenox": { "command": "screenox", "args": ["mcp"] }
+  }
+}
 ```
 
-## Docs
+Try a narrowly scoped request first.
 
-- [SCREENSHOT-RESEARCH.md](SCREENSHOT-RESEARCH.md) - survey of Windows capture methods + empirical WGC findings
-- [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) - licenses for vendored code
-- [docs/nuget-trusted-publishing.md](docs/nuget-trusted-publishing.md) - NuGet.org OIDC trusted publishing policy
+> List the open windows and let me pick one. Inspect its control tree, capture the Save button and tell me whether its label is clipped.
+
+Your client can receive screenshots, window titles and text exposed by the app. Check the target before sharing a capture, especially on a desktop with private messages open.
+
+[VS Code, Codex and other clients · All eight tools](docs/mcp.md)
+
+## Examples
+
+| What you need | PowerShell |
+| --- | --- |
+| A covered window, without switching focus | `screenox capture window Calculator` |
+| A JPEG for a bug report | `screenox capture window Calculator --format jpeg` |
+| One image per accessible control | `screenox capture elements Calculator` |
+| A shallow view of the control tree | `screenox tree Calculator --max-depth 3` |
+| The taskbar and its accessible parts | `screenox capture taskbar --parts` |
+| Monitor numbers | `screenox list screens` |
+| The first monitor | `screenox capture desktop --monitor 0` |
+| The entire virtual desktop | `screenox capture desktop` |
+
+[More PowerShell recipes](docs/examples.md) · [Every command and flag](docs/cli-reference.md)
+
+## Where the files go
+
+By default, each capture gets a fresh folder under `%LOCALAPPDATA%\ScreenOx\Captures`. Use `--out` for an exact destination or set a base directory for the current PowerShell session.
+
+```powershell
+$env:SCREENOX_OUTPUT_DIR = 'C:\Captures'
+```
+
+| Calculator demo output | What to look for |
+| --- | --- |
+| `window.png` | The original window frame |
+| `elements/` and `buttons/` | Individual controls and a separate selection of buttons |
+| `titlebar/`, `icon.png`, `sidebar/` | Window details and navigation when available |
+| `tree.txt` | Control names and IDs |
+| `manifest.json` | Image paths, screen coordinates and reasons for skipped crops |
+
+[Output settings and manifest fields](docs/output.md)
+
+## What happens when the window is covered?
+
+Window captures use Windows Graphics Capture. Another app can cover the target while ScreenOx reads its surface. If Windows supplies no usable frame, the command fails instead of quietly saving whatever happens to be in front. **Desktop captures record the visible pixels**, including overlapping windows.
+
+Restore minimized windows first. Protected content may be unavailable, and custom controls can be missing from the accessibility tree. Check `Skipped` in the manifest for controls outside the frame.
+
+[Capture internals](docs/architecture.md) · [Research notes](SCREENSHOT-RESEARCH.md) · [Troubleshooting](docs/troubleshooting.md)
+
+## Building from source
+
+With [Task](https://taskfile.dev) installed, run `task build` and `task demo` from the repository root. Development captures go under `.artifacts`.
+
+[Contributing and local checks](CONTRIBUTING.md) · [Packaging](docs/packaging.md) · [Releases](https://github.com/RuchirChawdhry/ScreenOx/releases) · [Security](SECURITY.md)
+
+## Credits and license
+
+ScreenOx uses [FlaUI](https://github.com/FlaUI/FlaUI) for UI Automation. Its capture backend is adapted from [WgcSharp](https://github.com/Giltanas/WgcSharp).
+
+[MIT license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md) · [Dependency notices](packaging/DependencyNotices.md)

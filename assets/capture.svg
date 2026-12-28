@@ -1,0 +1,46 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="1080" height="350" viewBox="0 0 1080 350" role="img" aria-labelledby="title desc">
+<title id="title">From one Calculator window to individual controls</title>
+<desc id="desc">Illustration of a covered Calculator, its unobstructed window capture, and separate button files with tree and manifest.</desc>
+<style>
+@media (prefers-reduced-motion: no-preference) {
+  #typing { animation: type 1.7s steps(36,end) forwards }
+  #window, #files { animation: reveal .55s ease-out backwards }
+  #window { animation-delay: 1.75s }
+  #files { animation-delay: 2.35s }
+}
+@keyframes type { from { transform:translateX(0) } to { transform:translateX(386px) } }
+@keyframes reveal { from { opacity:.12; transform:translateY(7px) } to { opacity:1; transform:translateY(0) } }
+</style>
+<defs>
+<clipPath id="line"><rect x="72" y="306" width="386" height="28"/></clipPath>
+<linearGradient id="bg" x2="1" y2=".3"><stop stop-color="#03051e"/><stop offset="1" stop-color="#10244a"/></linearGradient>
+<linearGradient id="key" x2="1" y2=".6"><stop stop-color="#50f4ff"/><stop offset="1" stop-color="#339aff"/></linearGradient>
+<pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#668dc8" opacity=".23"/></pattern>
+<g id="calc">
+<rect width="206" height="206" rx="12" fill="#172641" stroke="#6283b5"/>
+<text x="15" y="24" font-size="13">Calculator</text><text x="186" y="25">×</text>
+<text x="190" y="65" text-anchor="end" font-size="32">42</text>
+<g transform="translate(10 76)"><rect width="44" height="37" rx="5" fill="#304568"/><text x="22" y="25" text-anchor="middle" fill="white">7</text></g>
+<g transform="translate(57 76)"><rect width="44" height="37" rx="5" fill="#304568"/><text x="22" y="25" text-anchor="middle" fill="white">8</text></g>
+<g transform="translate(104 76)"><rect width="44" height="37" rx="5" fill="#304568"/><text x="22" y="25" text-anchor="middle" fill="white">9</text></g>
+<g transform="translate(151 76)"><rect width="44" height="37" rx="5" fill="#304568"/><text x="22" y="25" text-anchor="middle" fill="white">÷</text></g>
+<g transform="translate(10 117)"><rect width="44" height="37" rx="5" fill="#304568"/><text x="22" y="25" text-anchor="middle" fill="white">4</text></g>
+<g transform="translate(57 117)"><rect width="44" height="37" rx="5" fill="url(#key)"/><text x="22" y="25" text-anchor="middle" fill="#071c33">5</text></g>
+<g transform="translate(104 117)"><rect width="44" height="37" rx="5" fill="#304568"/><text x="22" y="25" text-anchor="middle" fill="white">6</text></g>
+<g transform="translate(151 117)"><rect width="44" height="37" rx="5" fill="#304568"/><text x="22" y="25" text-anchor="middle" fill="white">×</text></g>
+<g transform="translate(10 158)"><rect width="44" height="37" rx="5" fill="#304568"/><text x="22" y="25" text-anchor="middle" fill="white">1</text></g>
+<g transform="translate(57 158)"><rect width="44" height="37" rx="5" fill="#304568"/><text x="22" y="25" text-anchor="middle" fill="white">2</text></g>
+<g transform="translate(104 158)"><rect width="44" height="37" rx="5" fill="#304568"/><text x="22" y="25" text-anchor="middle" fill="white">3</text></g>
+<g transform="translate(151 158)"><rect width="44" height="37" rx="5" fill="#304568"/><text x="22" y="25" text-anchor="middle" fill="white">−</text></g>
+</g></defs>
+<rect width="1080" height="350" rx="22" fill="url(#bg)"/><rect width="1080" height="350" rx="22" fill="url(#dots)"/>
+<g font-family="Segoe UI,DejaVu Sans,sans-serif" fill="#eff8ff" font-size="18">
+<text x="52" y="50" font-weight="600"><tspan fill="#45e7fc">01　</tspan>On your desktop</text><text x="402" y="50" font-weight="600"><tspan fill="#45e7fc">02　</tspan>Window capture</text><text x="752" y="50" font-weight="600"><tspan fill="#45e7fc">03　</tspan>Individual controls</text>
+<use xlink:href="#calc" x="52" y="78"/><g id="window"><use xlink:href="#calc" x="405" y="78"/></g>
+<g transform="translate(127 145)"><rect width="171" height="149" rx="10" fill="#d8e8ff"/><text x="15" y="28" font-size="14" fill="#182749">Notes</text><path d="M16 56h132M16 76h105M16 96h120M16 116h78" stroke="#99afd0" stroke-width="6"/></g>
+<path d="M325 182h43l-9-9m9 9-9 9M657 182h43l-9-9m9 9-9 9" fill="none" stroke="#56dfee" stroke-width="2"/>
+<g id="files"><g transform="translate(754 94)"><rect width="73" height="64" rx="9" fill="#304568"/><text x="36" y="42" text-anchor="middle" font-size="28" fill="white">4</text></g><g transform="translate(841 94)"><rect width="73" height="64" rx="9" fill="url(#key)"/><text x="36" y="42" text-anchor="middle" font-size="28" fill="#071c33">5</text></g><g transform="translate(928 94)"><rect width="73" height="64" rx="9" fill="#304568"/><text x="36" y="42" text-anchor="middle" font-size="28" fill="white">6</text></g>
+<g font-family="Consolas,DejaVu Sans Mono,monospace" font-size="17" fill="#b9d4f7">
+<text x="758" y="202">elements/</text><text x="758" y="235">tree.txt</text><text x="758" y="268">manifest.json</text>
+</g></g><g font-family="Consolas,DejaVu Sans Mono,monospace" font-size="17"><text x="52" y="326" fill="#53e7fd">$ <tspan fill="#eff8ff">screenox capture elements Calculator</tspan></text>
+</g><g clip-path="url(#line)"><rect id="typing" x="72" y="306" width="386" height="28" fill="#0a1434" transform="translate(386 0)"/></g></g></svg>

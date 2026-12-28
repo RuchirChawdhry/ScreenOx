@@ -31,6 +31,7 @@
     <Description>Windows screenshot CLI and MCP server for passive window, desktop, taskbar and UI Automation element capture. Requires .NET 10 Windows Desktop Runtime.</Description>
     <PackageTags>screenshot;cli;mcp;windows;ui-automation;wgc</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageIcon>icon.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/RuchirChawdhry/ScreenOx</RepositoryUrl>
     <PackageProjectUrl>https://github.com/RuchirChawdhry/ScreenOx</PackageProjectUrl>
@@ -52,7 +53,8 @@
     <None Include="..\LICENSE" Pack="true" PackagePath="\" />
     <None Include="..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="THIRD-PARTY-NOTICES.md" />
     <None Include="DependencyNotices.md" Pack="true" PackagePath="DependencyNotices.md" />
-    <None Include="..\README.md" Pack="true" PackagePath="README.md" />
+    <None Include="..\assets\icon.png" Pack="true" PackagePath="icon.png" />
+    <None Include="README.md" Pack="true" PackagePath="README.md" />
   </ItemGroup>
 
 </Project>
