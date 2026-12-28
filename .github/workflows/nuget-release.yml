@@ -154,8 +154,8 @@ jobs:
             echo "::error::win-x64 RID-specific package was not selected during install"
             exit 1
           fi
-          # Verify the RID target is net10.0/win-x64 (framework-dependent, not any/)
-          python -c "import json; d=json.load(open('.artifacts/tool-install/.store/screenox/${{ steps.version.outputs.version }}/project.assets.ridpackage.json')); assert 'net10.0/win-x64' in d['targets'], f'expected net10.0/win-x64 target, got {list(d[\"targets\"].keys())}'; assert 'screenox.win-x64/${{ steps.version.outputs.version }}' in d['targets']['net10.0/win-x64'], 'win-x64 package not in RID target'"
+          # Restore target TFM follows the executing SDK, not the tool payload TFM.
+          python scripts/verify-rid-install.py .artifacts/tool-install ${{ steps.version.outputs.version }}
           .artifacts/tool-install/screenox --help
           python scripts/mcp-stdio-smoke.py .artifacts/tool-install/screenox.exe ${{ steps.version.outputs.version }}
 

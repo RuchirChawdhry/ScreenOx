@@ -75,7 +75,7 @@ tasks:
         python -c "from pathlib import Path; Path('.artifacts/local-only.config').write_text('<configuration><packageSources><clear/><add key=\"local\" value=\"nuget\"/></packageSources></configuration>', encoding='utf-8')"
       - dotnet tool install ScreenOx --version {{.PACKAGE_VERSION}} --configfile .artifacts/local-only.config --no-cache --tool-path .artifacts/tool-install
       - powershell -NoProfile -Command "if (-not (Test-Path .artifacts/tool-install/.store/screenox/{{.PACKAGE_VERSION}}/screenox.win-x64)) { throw 'win-x64 RID-specific package was not selected during install' }"
-      - grep -q 'net10.0/win-x64' .artifacts/tool-install/.store/screenox/{{.PACKAGE_VERSION}}/project.assets.ridpackage.json
+      - python scripts/verify-rid-install.py .artifacts/tool-install {{.PACKAGE_VERSION}}
       - .artifacts/tool-install/screenox --help
       - python scripts/mcp-stdio-smoke.py .artifacts/tool-install/screenox.exe {{.PACKAGE_VERSION}}
 
