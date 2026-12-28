@@ -1,4 +1,4 @@
-[Cookbook](README.md) / Windows
+[Cookbook](https://github.com/RuchirChawdhry/ScreenOx/wiki/Home) / Windows
 
 # Capture a window while you keep working
 
@@ -40,6 +40,6 @@ Compare the two `window.png` files. Check the end of long labels, the rightmost 
 screenox capture window $target --format jpeg
 ```
 
-Use the printed output path. For small text or one-pixel borders, stick with the default PNG. If the bug involves an overlapping popup, [capture the monitor](Displays.md) to include what you actually saw.
+Use the printed output path. For small text or one-pixel borders, stick with the default PNG. If the bug involves an overlapping popup, [capture the monitor](https://github.com/RuchirChawdhry/ScreenOx/wiki/Displays) to include what you actually saw.
 
-[Next: isolate a control](Controls.md)
+[Next: isolate a control](https://github.com/RuchirChawdhry/ScreenOx/wiki/Controls)

@@ -1,4 +1,4 @@
-[Cookbook](README.md) / Manifests
+[Cookbook](https://github.com/RuchirChawdhry/ScreenOx/wiki/Home) / Manifests
 
 # Turn screenshots into an inventory
 
@@ -42,4 +42,4 @@ $report.Skipped | Select-Object -First 10 ElementId, Name, Reason
 
 A missing file is one the manifest references but you can’t find on disk. A skipped control never produced a crop. Scroll offscreen controls into view and capture again. For a suspicious crop, inspect entries with `Note` and compare their rectangles against the window’s screen coordinates.
 
-[Manifest fields and output precedence](../docs/output.md)
+[Manifest fields and output precedence](https://github.com/RuchirChawdhry/ScreenOx/blob/main/docs/output.md)

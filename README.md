@@ -10,7 +10,7 @@
 [![MCP](https://img.shields.io/badge/MCP-stdio-087f83)](docs/mcp.md)
 [![MIT](https://img.shields.io/badge/license-MIT-238636)](LICENSE)
 
-[Install](#install) · [Quick start](#quick-start) · [MCP](#use-with-an-ai-agent) · [Recipe wiki](wiki/README.md) · [CLI reference](docs/cli-reference.md) · [Troubleshooting](docs/troubleshooting.md)
+[Install](#install) · [Quick start](#quick-start) · [MCP](#use-with-an-ai-agent) · [Recipe wiki](https://github.com/RuchirChawdhry/ScreenOx/wiki) · [Source](wiki/Home.md) · [CLI reference](docs/cli-reference.md) · [Troubleshooting](docs/troubleshooting.md)
 </div>
 
 You’re writing a guide and need a picture of one button. You could bring the app to the front, take a screenshot and crop it by hand. Then do it again for the next twenty buttons.
@@ -103,7 +103,7 @@ Your client can receive screenshots, window titles and text exposed by the app. 
 | The first monitor | `screenox capture desktop --monitor 0` |
 | The entire virtual desktop | `screenox capture desktop` |
 
-[Browse the recipe wiki](wiki/README.md) · [PowerShell snippets](docs/examples.md) · [Every command and flag](docs/cli-reference.md)
+[Browse the recipe wiki](https://github.com/RuchirChawdhry/ScreenOx/wiki) · [PowerShell snippets](docs/examples.md) · [Every command and flag](docs/cli-reference.md)
 
 ## Where the files go
 

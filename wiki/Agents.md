@@ -1,8 +1,8 @@
-[Cookbook](README.md) / MCP
+[Cookbook](https://github.com/RuchirChawdhry/ScreenOx/wiki/Home) / MCP
 
 # Give an agent a specific visual task
 
-[Configure your MCP client](../docs/mcp.md) on the Windows desktop running the app. The client starts `screenox mcp`. Ask it to call `list_screens` first. A monitor list confirms the connection without taking a screenshot.
+[Configure your MCP client](https://github.com/RuchirChawdhry/ScreenOx/blob/main/docs/mcp.md) on the Windows desktop running the app. The client starts `screenox mcp`. Ask it to call `list_screens` first. A monitor list confirms the connection without taking a screenshot.
 
 ## Review one button
 
@@ -40,4 +40,4 @@ For a quick tree overview use the following **get_tree** arguments. The depth is
 
 The bulk tool returns paths. A client with no filesystem access can still request individual images through `capture_element`. Avoid broadening to desktop capture just to work around a missing crop.
 
-[Inspect the manifest yourself](Manifests.md) · [Privacy considerations](../SECURITY.md)
+[Inspect the manifest yourself](https://github.com/RuchirChawdhry/ScreenOx/wiki/Manifests) · [Privacy considerations](https://github.com/RuchirChawdhry/ScreenOx/blob/main/SECURITY.md)

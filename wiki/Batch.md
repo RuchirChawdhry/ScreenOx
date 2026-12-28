@@ -1,4 +1,4 @@
-[Cookbook](README.md) / Batch capture
+[Cookbook](https://github.com/RuchirChawdhry/ScreenOx/wiki/Home) / Batch capture
 
 # Capture several windows without losing track of failures
 
@@ -38,4 +38,4 @@ $results | Format-Table -AutoSize
 if ($results | Where-Object { -not $_.Saved }) { throw 'Review results.csv for failed captures' }
 ```
 
-Restore minimized windows before retrying. If a window closed and reopened, find its new handle. Each command captures a different moment. For a single instant across displays, use [desktop capture](Displays.md).
+Restore minimized windows before retrying. If a window closed and reopened, find its new handle. Each command captures a different moment. For a single instant across displays, use [desktop capture](https://github.com/RuchirChawdhry/ScreenOx/wiki/Displays).

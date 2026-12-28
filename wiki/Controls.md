@@ -1,4 +1,4 @@
-[Cookbook](README.md) / Controls
+[Cookbook](https://github.com/RuchirChawdhry/ScreenOx/wiki/Home) / Controls
 
 # From a window to a single button
 
@@ -45,4 +45,4 @@ For a toolbar, open `tree.txt` and match the child IDs under the toolbar to the 
 
 ## The button is visible but missing
 
-Check `tree.txt` first. If the app exposes only a parent canvas, capture that parent. If the control appears in the tree, [inspect the skipped entries](Manifests.md). A control can have a name but no usable rectangle.
+Check `tree.txt` first. If the app exposes only a parent canvas, capture that parent. If the control appears in the tree, [inspect the skipped entries](https://github.com/RuchirChawdhry/ScreenOx/wiki/Manifests). A control can have a name but no usable rectangle.

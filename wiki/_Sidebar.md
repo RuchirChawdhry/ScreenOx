@@ -1,0 +1,7 @@
+- [ScreenOx cookbook](https://github.com/RuchirChawdhry/ScreenOx/wiki/Home)
+- [Window captures](https://github.com/RuchirChawdhry/ScreenOx/wiki/Windows)
+- [Individual controls](https://github.com/RuchirChawdhry/ScreenOx/wiki/Controls)
+- [Displays and taskbars](https://github.com/RuchirChawdhry/ScreenOx/wiki/Displays)
+- [JSON and CSV](https://github.com/RuchirChawdhry/ScreenOx/wiki/Manifests)
+- [Batch capture](https://github.com/RuchirChawdhry/ScreenOx/wiki/Batch)
+- [AI agents](https://github.com/RuchirChawdhry/ScreenOx/wiki/Agents)

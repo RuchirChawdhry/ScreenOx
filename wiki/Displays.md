@@ -1,4 +1,4 @@
-[Cookbook](README.md) / Displays
+[Cookbook](https://github.com/RuchirChawdhry/ScreenOx/wiki/Home) / Displays
 
 # Capture what’s on the screen
 
