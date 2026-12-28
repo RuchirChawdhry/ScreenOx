@@ -26,6 +26,7 @@ public sealed class Manifest
     public DateTime CapturedAt => DateTime.Now;
     public string TargetKind { get; set; } = "";
     public string? Mode { get; set; }
+    public string? Format { get; set; }
     public string? TargetTitle { get; set; }
     public string? TargetHandle { get; set; }
     public string? TargetProcess { get; set; }

@@ -18,6 +18,40 @@ public sealed class WindowFrame : IDisposable
     public void Dispose() => Bitmap.Dispose();
 }
 
+/// <summary>PNG and JPEG only - BMP is never produced.</summary>
+public static class ImageOutput
+{
+    public static string NormalizeFormat(string? format) => (format ?? "png").Trim().ToLowerInvariant() switch
+    {
+        "png" => "png",
+        "jpeg" or "jpg" => "jpeg",
+        var other => throw new ArgumentException(
+            $"unsupported image format '{other}'; use png or jpeg (bmp is not supported)"),
+    };
+
+    public static string ResolvePath(string path, string format) =>
+        Path.ChangeExtension(path, format == "jpeg" ? ".jpg" : ".png");
+
+    public static void Save(Bitmap bmp, string path, string format)
+    {
+        var full = ResolvePath(Path.GetFullPath(path), format);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        if (format == "jpeg")
+        {
+            using var parameters = new EncoderParameters(1);
+            parameters.Param[0] = new EncoderParameter(Encoder.Quality, 90L);
+            bmp.Save(full, JpegEncoder, parameters);
+        }
+        else
+        {
+            bmp.Save(full, ImageFormat.Png);
+        }
+    }
+
+    private static ImageCodecInfo JpegEncoder =>
+        ImageCodecInfo.GetImageEncoders().First(c => c.MimeType == "image/jpeg");
+}
+
 public static class ScreenCapture
 {
     public static List<MonitorInfo> GetMonitors()
@@ -59,9 +93,10 @@ public static class ScreenCapture
     /// <summary>
     /// Captures a window's composited surface via Windows Graphics Capture (WgcSharp,
     /// WGC primary with DXGI fallback). Works even when the window is occluded - no
-    /// focus steal, no window-state changes. Returns null when capture fails or the
-    /// frame size does not match the window bounds (e.g. minimized windows), in which
-    /// case there is no reliable screen mapping for cropping.
+    /// focus steal, no window-state changes. Returns null when capture fails, when the
+    /// frame size does not match the window bounds (e.g. minimized windows), or when
+    /// the surface is blank (e.g. UWP apps whose composition surface is discarded
+    /// while fully occluded) - in all cases there is no reliable image to crop from.
     /// </summary>
     public static WindowFrame? CaptureWindowFrame(IntPtr hwnd, int timeoutMs = 3000)
     {
@@ -74,12 +109,33 @@ public static class ScreenCapture
         // WGC frames match the DWM extended frame bounds for framed windows and the
         // plain window rect for unframed ones; GetExtendedBounds covers both.
         var bounds = Native.NativeMethods.GetExtendedBounds(hwnd);
-        if (bounds.Size != bmp.Size)
+        if (bounds.Size != bmp.Size || IsBlank(bmp))
         {
             bmp.Dispose();
             return null;
         }
         return new WindowFrame { Bitmap = bmp, Origin = bounds.Location };
+    }
+
+    /// <summary>
+    /// A real window surface has varied pixels; an empty composition surface is uniform.
+    /// Samples a grid and early-exits as soon as enough distinct colors are seen.
+    /// </summary>
+    internal static bool IsBlank(Bitmap bmp)
+    {
+        var seen = new HashSet<int>();
+        var sampled = 0;
+        for (var y = 0; y < bmp.Height && sampled < 2000; y += 16)
+        {
+            for (var x = 0; x < bmp.Width && sampled < 2000; x += 16)
+            {
+                seen.Add(bmp.GetPixel(x, y).ToArgb());
+                sampled++;
+                if (seen.Count > 4)
+                    return false;
+            }
+        }
+        return seen.Count <= 1;
     }
 
     /// <summary>
@@ -97,13 +153,5 @@ public static class ScreenCapture
         if (clamped.Width <= 0 || clamped.Height <= 0)
             return null;
         return frame.Bitmap.Clone(clamped, frame.Bitmap.PixelFormat);
-    }
-
-    public static string SavePng(Bitmap bmp, string path)
-    {
-        var full = Path.GetFullPath(path);
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        bmp.Save(full, ImageFormat.Png);
-        return full;
     }
 }

@@ -12,13 +12,14 @@ public static class CaptureCommands
     {
         var opts = Options.Parse(args);
         var outDir = opts.OutDir("desktop");
-        var manifest = new Manifest { TargetKind = "desktop" };
+        var sink = new CaptureSink(outDir, opts.Get("format"));
+        var manifest = new Manifest { TargetKind = "desktop", Format = sink.Format };
 
         var monitorArg = opts.Get("monitor");
         if (monitorArg is null || monitorArg.Equals("all", StringComparison.OrdinalIgnoreCase))
         {
             var rect = ScreenCapture.VirtualScreen;
-            CaptureRegion(rect, Path.Combine(outDir, "desktop.png"), manifest, "desktop", "all monitors (virtual screen)");
+            CaptureRegion(rect, "desktop.png", sink, manifest, "desktop", "all monitors (virtual screen)");
             manifest.TargetRect = RectInfo.From(rect);
         }
         else
@@ -27,7 +28,7 @@ public static class CaptureCommands
             if (!int.TryParse(monitorArg, out var index) || index < 0 || index >= monitors.Count)
                 throw new ArgumentException($"--monitor must be 0..{monitors.Count - 1} or 'all'");
             var m = monitors[index];
-            CaptureRegion(m.Bounds, Path.Combine(outDir, $"monitor-{index}.png"), manifest, $"monitor {index}", m.Device);
+            CaptureRegion(m.Bounds, $"monitor-{index}.png", sink, manifest, $"monitor {index}", m.Device);
             manifest.TargetRect = RectInfo.From(m.Bounds);
         }
 
@@ -52,17 +53,19 @@ public static class CaptureCommands
         if (frame is null)
             ElementCapture.WarnScreenFallback(info);
 
+        var sink = new CaptureSink(outDir, opts.Get("format"));
         var manifest = new Manifest
         {
             TargetKind = "window",
             Mode = mode,
+            Format = sink.Format,
             TargetTitle = info.Title,
             TargetHandle = info.HandleHex,
             TargetProcess = info.ProcessName
         };
 
         var bounds = NativeMethods.GetExtendedBounds(info.Handle);
-        ElementCapture.SaveWindowImage(info, frame, bounds, outDir, manifest);
+        ElementCapture.SaveWindowImage(info, frame, bounds, sink, manifest);
         manifest.TargetRect = RectInfo.From(bounds);
         manifest.Write(Path.Combine(outDir, "manifest.json"));
 
@@ -74,7 +77,8 @@ public static class CaptureCommands
     {
         var opts = Options.Parse(args);
         var outDir = opts.OutDir("taskbar");
-        var manifest = new Manifest { TargetKind = "taskbar" };
+        var sink = new CaptureSink(outDir, opts.Get("format"));
+        var manifest = new Manifest { TargetKind = "taskbar", Format = sink.Format };
 
         var trays = FindTaskbarWindows();
         if (trays.Count == 0)
@@ -85,15 +89,14 @@ public static class CaptureCommands
             var tray = trays[i];
             var fileName = trays.Count == 1 ? "taskbar.png" : $"taskbar-{i}.png";
             using var bmp = ScreenCapture.CaptureRectangle(tray.Bounds);
-            ScreenCapture.SavePng(bmp, Path.Combine(outDir, fileName));
-            manifest.Add(fileName, "taskbar", $"taskbar {(trays.Count == 1 ? "" : i.ToString())}".Trim(), tray.Bounds);
+            var rel = sink.Save(bmp, fileName);
+            manifest.Add(rel, "taskbar", $"taskbar {(trays.Count == 1 ? "" : i.ToString())}".Trim(), tray.Bounds);
             if (i == 0)
                 manifest.TargetRect = RectInfo.From(tray.Bounds);
         }
 
         if (opts.Has("parts"))
         {
-            var partsDir = Directory.CreateDirectory(Path.Combine(outDir, "parts")).FullName;
             using var session = new UiaSession();
             for (var i = 0; i < trays.Count; i++)
             {
@@ -112,8 +115,8 @@ public static class CaptureCommands
                     try
                     {
                         using var bmp = ScreenCapture.CaptureRectangle(clamped);
-                        ScreenCapture.SavePng(bmp, Path.Combine(partsDir, fileName));
-                        manifest.Add($"parts/{fileName}", "taskbar-part", ClassifyTaskbarPart(node), clamped, node);
+                        var rel = sink.Save(bmp, $"parts/{fileName}");
+                        manifest.Add(rel, "taskbar-part", ClassifyTaskbarPart(node), clamped, node);
                     }
                     catch
                     {
@@ -135,7 +138,7 @@ public static class CaptureCommands
         var info = WindowFinder.Find(query);
         var outDir = opts.OutDir(Naming.Sanitize($"elements-{info.ProcessName}"));
 
-        var result = ElementCapture.CaptureAll(info, outDir);
+        var result = ElementCapture.CaptureAll(info, outDir, opts.Get("format"));
         Console.WriteLine($"captured {result.Captured} of {result.Total} elements -> {Path.GetFullPath(outDir)}");
         return 0;
     }
@@ -180,10 +183,12 @@ public static class CaptureCommands
         if (frame is null)
             ElementCapture.WarnScreenFallback(info);
 
+        var sink = new CaptureSink(outDir, opts.Get("format"));
         var manifest = new Manifest
         {
             TargetKind = "element",
             Mode = mode,
+            Format = sink.Format,
             TargetTitle = info.Title,
             TargetHandle = info.HandleHex,
             TargetProcess = info.ProcessName,
@@ -194,21 +199,21 @@ public static class CaptureCommands
         {
             if (bmp is null)
                 throw new InvalidOperationException($"element {node.ElementId} could not be captured.");
-            ScreenCapture.SavePng(bmp, Path.Combine(outDir, fileName));
+            var rel = sink.Save(bmp, fileName);
+            manifest.Add(rel, "element", node.DisplayName, clamped, node);
         }
         manifest.Mode = mode;
-        manifest.Add(fileName, "element", node.DisplayName, clamped, node);
         manifest.Write(Path.Combine(outDir, "manifest.json"));
 
         Console.WriteLine($"captured {node.ElementId} [{node.ControlType}] '{node.DisplayName}' -> {Path.GetFullPath(Path.Combine(outDir, fileName))}");
         return 0;
     }
 
-    private static void CaptureRegion(Rectangle rect, string path, Manifest manifest, string kind, string label)
+    private static void CaptureRegion(Rectangle rect, string relPath, CaptureSink sink, Manifest manifest, string kind, string label)
     {
         using var bmp = ScreenCapture.CaptureRectangle(rect);
-        ScreenCapture.SavePng(bmp, path);
-        manifest.Add(Path.GetFileName(path), kind, label, rect);
+        var rel = sink.Save(bmp, relPath);
+        manifest.Add(rel, kind, label, rect);
     }
 
     private static List<WindowInfo> FindTaskbarWindows()

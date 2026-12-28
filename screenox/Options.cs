@@ -5,7 +5,7 @@ public sealed class Options
 {
     private static readonly HashSet<string> ValueOptions = new(StringComparer.OrdinalIgnoreCase)
     {
-        "out", "monitor", "max-depth"
+        "out", "monitor", "max-depth", "format"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
@@ -100,6 +100,7 @@ public static class Usage
             activate the app.
 
             <query> is a window handle (0x1A2B), process id, or title/process substring.
+            Images are saved as png (default) or jpeg via --format png|jpeg - never bmp.
             Output goes to --out <dir> or .artifacts/<name>-<timestamp>/ with a manifest.json.
             """);
     }
