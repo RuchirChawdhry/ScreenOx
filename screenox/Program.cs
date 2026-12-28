@@ -58,6 +58,9 @@ public static class Program
             case "tree":
                 return TreeCommand.Run(rest);
 
+            case "mcp":
+                return Mcp.McpServer.Run();
+
             case "demo":
                 return DemoCalcCommand.Run(rest);
 

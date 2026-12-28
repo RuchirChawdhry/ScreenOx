@@ -90,6 +90,7 @@ public static class Usage
 
               screenox tree <query> [--max-depth N]         Dump the UIA tree of a window
               screenox demo calc [--open-pane]              Benchmark: capture Calculator completely
+              screenox mcp                                  Run as a stdio MCP server (JSON-RPC)
 
             Window and element captures use Windows Graphics Capture (via WgcSharp): they
             read the window's composited surface, so they are correct even when the window
