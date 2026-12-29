@@ -10,35 +10,20 @@ on:
 permissions:
   contents: read
 
+  pages: write
+  id-token: write
+
+concurrency:
+  group: screenox-pages-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: website/package-lock.json
-      - run: npm ci && npm run build
-        working-directory: website
-      - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request'
-        with:
-          path: website/out
-  deploy:
-    needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    permissions:
-      pages: write
-      id-token: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency: screenox-pages
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - id: deploy
-        uses: actions/deploy-pages@v4
+  website:
+    # The shared builder runs npm run build and accepts Next's static export.
+    uses: RuchirChawdhry/ci-workflows/.github/workflows/pages-astro.yml@main
+    with:
+      site-path: website
+      node-version: '24'
+      package-manager: npm
+      out-dir: out
+      publish: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
