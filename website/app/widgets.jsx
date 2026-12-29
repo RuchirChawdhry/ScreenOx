@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Copy, Check, Search } from "lucide-react";
 import Link from "next/link";
-export function Code({ children }) {
+export function Code({ children, language, html }) {
   const ref = useRef(null);
   const [status, set] = useState("");
   async function copy() {
@@ -16,7 +16,10 @@ export function Code({ children }) {
   }
   return (
     <div className="snippet">
-      <pre ref={ref}>{children}</pre>
+      <pre ref={ref} data-language={language}>
+        <span className="language-label">{language}</span>
+        {html ? <div dangerouslySetInnerHTML={{ __html: html }} /> : children}
+      </pre>
       <button aria-label="Copy command" onClick={copy}>
         {status === "Copied" ? (
           <Check size={16} />

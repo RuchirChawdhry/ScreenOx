@@ -359,3 +359,22 @@ footer a:first-child {
   background: transparent;
   color: inherit;
 }
+.snippet pre[data-language] {
+  position: relative;
+  padding-top: 38px;
+}
+.language-label {
+  position: absolute;
+  top: 10px;
+  left: 16px;
+  color: #69eaf5;
+  font:
+    600 10px/1.4 ui-monospace,
+    Consolas,
+    monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.snippet pre[data-language] code {
+  color: inherit;
+}
